@@ -1,12 +1,18 @@
-"""Unit tests for attendance payload generation and shift calculations."""
+"""Unit tests for attendance payload generation, missing detection, punch, and remote work."""
 
 import unittest
 from datetime import date
+from unittest.mock import MagicMock
 
-from flowhcm.attendance import build_attendance_payload
+from flowhcm.attendance import (
+    build_attendance_payload,
+    get_missing_attendance_days,
+    punch_attendance,
+    submit_remote_work,
+)
 from flowhcm.client import FlowHCMClient
 from flowhcm.config import AuthConfig
-from flowhcm.models import ShiftConfig
+from flowhcm.models import AttendanceRequestRecord, DayAttendanceStatus, ShiftConfig
 
 
 class TestAttendance(unittest.TestCase):
@@ -18,6 +24,9 @@ class TestAttendance(unittest.TestCase):
             current_user="9999",
             employee_id=1234,
             employee_name="Test User",
+            shift_in="09:00:00",
+            shift_out="18:00:00",
+            shift_overnight=False,
         )
         self.client = FlowHCMClient(auth)
 
@@ -46,7 +55,7 @@ class TestAttendance(unittest.TestCase):
         sign_out = master[1]
         self.assertEqual(sign_out["status"], "SignOut")
         self.assertEqual(sign_out["attendanceDate"], "01/Nov/2026")
-        self.assertEqual(sign_out["requestDate"], "02/Nov/2026")  # overnight!
+        self.assertEqual(sign_out["requestDate"], "02/Nov/2026")
         self.assertEqual(sign_out["requestTime"], "03:00:00")
 
         self.assertEqual(payload["employeeName"], "Test User")
@@ -59,8 +68,46 @@ class TestAttendance(unittest.TestCase):
 
         master = payload.get("CreateAttendanceRequestMasterRequest", [])
         self.assertEqual(master[0]["requestDate"], "02/Nov/2026")
-        self.assertEqual(master[1]["requestDate"], "02/Nov/2026")  # same day!
+        self.assertEqual(master[1]["requestDate"], "02/Nov/2026")
         self.assertEqual(payload["isMultipleDayShift"], "0")
+
+    def test_submit_remote_work_uses_configured_shift_and_dry_run(self):
+        ok_dry, msg_dry = submit_remote_work(self.client, work_day=date(2026, 11, 10), dry_run=True)
+        self.assertTrue(ok_dry)
+        self.assertIn("09:00:00 AM -> 06:00:00 PM", msg_dry)
+
+        self.client.request = MagicMock(return_value=(200, {"code": 200, "message": "WFH ok"}))
+        ok, _ = submit_remote_work(self.client, work_day=date(2026, 11, 10))
+        self.assertTrue(ok)
+        payload = self.client.request.call_args[1]["json_data"]
+        self.assertEqual(payload["shiftCompanyStartTime"], "09:00:00 AM")
+        self.assertEqual(payload["shiftCompanyEndTime"], "06:00:00 PM")
+
+    def test_punch_attendance_dry_run(self):
+        ok, msg = punch_attendance(self.client, punch_type="in", work_from="Home", dry_run=True)
+        self.assertTrue(ok)
+        self.assertIn("DRY-RUN", msg)
+
+    def test_missing_days_ignores_rejected_and_cancelled_requests(self):
+        import flowhcm.attendance as att_mod
+        orig_flags = att_mod.get_attendance_flags
+        orig_reqs = att_mod.get_attendance_requests
+        try:
+            att_mod.get_attendance_flags = MagicMock(return_value=[
+                DayAttendanceStatus(date(2026, 11, 2), "02-Nov", "Mon", "Absent", 4),
+                DayAttendanceStatus(date(2026, 11, 3), "03-Nov", "Tue", "Absent", 4),
+                DayAttendanceStatus(date(2026, 11, 4), "04-Nov", "Wed", "Absent", 4),
+            ])
+            att_mod.get_attendance_requests = MagicMock(return_value=[
+                AttendanceRequestRecord(1, "02/Nov/2026", "Pending", "Forgot"),
+                AttendanceRequestRecord(2, "03/Nov/2026", "Rejected", "Bad time"),
+                AttendanceRequestRecord(3, "04/Nov/2026", "Cancelled", "Oops"),
+            ])
+            missing, _ = get_missing_attendance_days(self.client, 2026, 11)
+            self.assertEqual(missing, [date(2026, 11, 3), date(2026, 11, 4)])
+        finally:
+            att_mod.get_attendance_flags = orig_flags
+            att_mod.get_attendance_requests = orig_reqs
 
 
 if __name__ == "__main__":

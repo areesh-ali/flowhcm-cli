@@ -5,7 +5,7 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import Any, Iterable, List, Optional
+from typing import Any, List, Optional
 
 DATE_FMT_API = "%d/%b/%Y"       # e.g. 05/Aug/2026
 DATE_FMT_DASH = "%Y-%m-%d"      # e.g. 2026-08-05
@@ -18,15 +18,37 @@ WEEKDAY_NAMES = {
 }
 
 
+def format_time_12h(time_str: str) -> str:
+    """Convert HH:MM:SS (24h or 12h) into 'HH:MM:SS AM/PM' for FlowHCM shift payloads."""
+    raw = (time_str or "").strip()
+    for fmt in ("%H:%M:%S", "%H:%M", "%I:%M:%S %p", "%I:%M %p"):
+        try:
+            dt = datetime.strptime(raw, fmt)
+            return dt.strftime("%I:%M:%S %p")
+        except ValueError:
+            continue
+    return raw
+
+
 @dataclass
 class ShiftConfig:
-    sign_in: str = "18:00:00"
-    sign_out: str = "03:00:00"
-    overnight: bool = True
+    sign_in: str = "09:00:00"
+    sign_out: str = "18:00:00"
+    overnight: bool = False
     company_start: str = "12:00:00 PM"
     company_end: str = "12:00:00 PM"
     company_out_start: str = "06:00:00 PM"
     company_out_end: str = "11:59:59 AM"
+
+    @classmethod
+    def from_auth(cls, auth: Any) -> "ShiftConfig":
+        """Build a ShiftConfig directly from resolved AuthConfig shift preferences."""
+        return cls(
+            sign_in=getattr(auth, "shift_in", "09:00:00"),
+            sign_out=getattr(auth, "shift_out", "18:00:00"),
+            overnight=bool(getattr(auth, "shift_overnight", False)),
+            company_out_start=format_time_12h(getattr(auth, "shift_in", "09:00:00")),
+        )
 
 
 @dataclass
@@ -89,6 +111,15 @@ class LeaveRequestRecord:
     to_date: str
     status: str
     reason: str
+    leave_type_id: int = 0
+    raw_data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class LeaveDayCountResult:
+    club_count: float
+    sandwich_count: float
+    message: str = ""
     raw_data: dict[str, Any] = field(default_factory=dict)
 
 
@@ -140,6 +171,7 @@ class ExpenseRecord:
     status: str
     description: str = ""
     is_paid: bool = False
+    currency: str = ""
     raw_data: dict[str, Any] = field(default_factory=dict)
 
 
@@ -159,10 +191,12 @@ class TicketRecord:
 @dataclass
 class PendingApprovalItem:
     request_id: int
-    request_type: str  # Attendance, Leave, Expense, Ticket
+    request_type: str  # Attendance, Leave, Expense, Ticket, Training, Employee
     employee_name: str
     submission_date: str
     details: str
+    approval_status_id: int = 0
+    route_type_id: int = 1
     raw_data: dict[str, Any] = field(default_factory=dict)
 
 
@@ -182,8 +216,83 @@ class NotificationItem:
     message: str
     created_on: str
     is_read: bool = False
+    notification_type: str = ""
     raw_data: dict[str, Any] = field(default_factory=dict)
 
+
+@dataclass
+class PollRecord:
+    poll_id: int
+    title: str
+    status: str
+    total_votes: int = 0
+    options: List[dict[str, Any]] = field(default_factory=list)
+    raw_data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class DeskBookingRecord:
+    request_id: int
+    office_name: str
+    floor_name: str
+    seat_name: str
+    from_date: str
+    to_date: str
+    status: str
+    raw_data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class PerformanceReviewRecord:
+    review_id: int
+    title: str
+    employee_name: str
+    status: str
+    final_score: str = ""
+    deadline: str = ""
+    raw_data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class TrainingRecord:
+    request_id: int
+    title: str
+    category: str
+    preferred_date: str
+    status: str
+    description: str = ""
+    raw_data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class EmployeeAssetRecord:
+    asset_id: int
+    asset_name: str
+    category: str
+    serial_no: str
+    assigned_date: str
+    status: str = ""
+    raw_data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class EmployeeDependentRecord:
+    dependent_id: int
+    name: str
+    relationship: str
+    birth_date: str = ""
+    cnic: str = ""
+    raw_data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class EmployeeDocumentRecord:
+    document_id: int
+    title: str
+    file_name: str
+    document_type: str = ""
+    created_on: str = ""
+    raw_data: dict[str, Any] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------

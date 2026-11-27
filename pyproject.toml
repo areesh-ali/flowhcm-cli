@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flowhcm"
-version = "1.1.0"
-description = "Zero-dependency Python CLI & SDK for any FlowHCM HRMS portal (Attendance, Leaves, Expenses, Tickets, Approvals, Payroll, and Dashboard)"
+version = "1.2.0"
+description = "Zero-dependency Python CLI, MCP server, and SDK for any FlowHCM HRMS portal (Attendance, Leaves, Expenses, Tickets, Approvals, Payroll, Notifications, Performance, Training, Reports, and Cockpit)"
 readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "MIT" }
 authors = [
     { name = "FlowHCM CLI Contributors" }
 ]
-keywords = ["flowhcm", "hrms", "attendance", "leaves", "payroll", "cli", "sdk"]
+keywords = ["flowhcm", "hrms", "attendance", "leaves", "payroll", "cli", "sdk", "mcp"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: End Users/Desktop",
@@ -28,9 +28,16 @@ classifiers = [
     "Environment :: Console",
 ]
 
+[project.optional-dependencies]
+keyring = ["keyring>=24.0"]
+tui = ["textual>=0.50"]
+
 [project.scripts]
 flowhcm = "flowhcm.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["flowhcm*"]
+
+[tool.setuptools.package-data]
+flowhcm = ["py.typed"]

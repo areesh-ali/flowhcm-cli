@@ -5,7 +5,7 @@ from __future__ import annotations
 import calendar
 import time
 from datetime import date, datetime, timedelta
-from typing import Any, Callable, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from flowhcm.client import FlowHCMClient
 from flowhcm.models import (
@@ -13,8 +13,18 @@ from flowhcm.models import (
     AttendanceRequestRecord,
     DayAttendanceStatus,
     ShiftConfig,
+    format_time_12h,
     parse_date,
 )
+
+_RESOLVED_ATTENDANCE_STATUSES = {
+    "approved",
+    "valid request",
+    "forcefully approved",
+    "pending",
+    "in progress",
+    "inprogress",
+}
 
 
 def get_attendance_flags(client: FlowHCMClient, year: int, month: int) -> List[DayAttendanceStatus]:
@@ -41,7 +51,6 @@ def get_attendance_flags(client: FlowHCMClient, year: int, month: int) -> List[D
         out_t = item.get("ActualOutTime", "--")
         worked = item.get("Workedhour", "--")
 
-        # Convert in/out seconds to human readable if numeric
         if isinstance(in_t, int) and in_t > 0:
             in_t = str(timedelta(seconds=in_t))
         if isinstance(out_t, int) and out_t > 0:
@@ -80,6 +89,46 @@ def get_absent_deductions(client: FlowHCMClient) -> List[dict[str, str]]:
     return []
 
 
+def get_today_attendance(client: FlowHCMClient) -> Dict[str, Any]:
+    """Retrieve today's live attendance/punch status from ESS dashboard."""
+    data = client.get("EssDashboard/GetAttendanceDataForDashboard")
+    return data if isinstance(data, dict) else {}
+
+
+def get_last_sync_time(client: FlowHCMClient) -> Dict[str, Any]:
+    """Retrieve biometric/attendance last sync timestamp."""
+    data = client.get("EssDashboard/GetLastSyncTime")
+    return data if isinstance(data, dict) else {}
+
+
+def validate_manual_attendance(client: FlowHCMClient) -> Tuple[bool, str]:
+    """Check manual attendance eligibility via attendanceAnalysis/ValidateManualattendance."""
+    data = client.get("attendanceAnalysis/ValidateManualattendance")
+    if isinstance(data, dict):
+        infos = data.get("informations", [])
+        msg = infos[0].get("message", "") if infos and isinstance(infos[0], dict) else data.get("message", "")
+        ok = data.get("code") in (200, None)
+        return ok, msg or "Validated"
+    return False, str(data)
+
+
+def get_attendance_detail_data(client: FlowHCMClient, attendance_date: date | str) -> Dict[str, Any]:
+    """Retrieve existing punch & shift details for a specific date."""
+    dt = parse_date(attendance_date)
+    params = {
+        "employeeID": int(client.auth.employee_id or 0),
+        "attendanceDate": dt.strftime(DATE_FMT_API),
+    }
+    data = client.get("attendanceRequest/GetAttendanceData", params=params)
+    return data if isinstance(data, dict) else {}
+
+
+def get_attendance_compare_data(client: FlowHCMClient, request_id: int) -> Dict[str, Any]:
+    """Compare original vs requested attendance times for a submitted request."""
+    data = client.get("attendanceRequest/GetAttendanceRequestCompareData", params={"attendanceRequestID": request_id})
+    return data if isinstance(data, dict) else {}
+
+
 def get_attendance_requests(
     client: FlowHCMClient,
     from_date: Optional[str] = None,
@@ -104,7 +153,8 @@ def get_attendance_requests(
     data = client.post("attendanceRequest/FillGrid", json_data=grid_param)
     records: List[AttendanceRequestRecord] = []
     if isinstance(data, dict):
-        table = data.get("attendanceRequest", [{}])[0].get("Table", [])
+        att_list = data.get("attendanceRequest", [{}])
+        table = att_list[0].get("Table", []) if att_list and isinstance(att_list[0], dict) else []
         for row in table:
             records.append(
                 AttendanceRequestRecord(
@@ -124,18 +174,22 @@ def get_missing_attendance_days(
     year: int,
     month: int,
 ) -> Tuple[List[date], List[DayAttendanceStatus]]:
-    """Detect calendar absent days that do not have an attendance request logged."""
+    """Detect calendar absent days that do not have an active (pending/approved) request logged."""
     flags = get_attendance_flags(client, year, month)
     absent_statuses = [f for f in flags if f.is_absent]
     absent_dates = [f.date_val for f in absent_statuses]
 
-    # Query submitted requests for this month
     start_str = f"{year}-{month:02d}-01"
     end_str = f"{year}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}"
     requests = get_attendance_requests(client, from_date=start_str, to_date=end_str, page_size=100)
 
     logged_dates: Set[date] = set()
     for req in requests:
+        st_lower = (req.status or "").strip().lower()
+        if st_lower and st_lower not in _RESOLVED_ATTENDANCE_STATUSES:
+            # Rejected/Cancelled/Failed requests should not hide missing days
+            if any(bad in st_lower for bad in ("reject", "cancel", "fail")):
+                continue
         try:
             d = parse_date(req.attendance_date)
             logged_dates.add(d)
@@ -222,7 +276,8 @@ def submit_attendance_day(
     req_id = None
 
     if isinstance(resp, dict):
-        info = resp.get("informations", [{}])[0]
+        infos = resp.get("informations", [{}])
+        info = infos[0] if infos and isinstance(infos[0], dict) else {}
         msg = info.get("message") or resp.get("message", "Request completed")
         req_id = info.get("attendanceRequestID")
     else:
@@ -268,8 +323,15 @@ def submit_attendance_batch(
     return ok, fail
 
 
-def cancel_attendance_request(client: FlowHCMClient, request_id: int, comments: str = "Cancelled by user") -> Tuple[bool, str]:
+def cancel_attendance_request(
+    client: FlowHCMClient,
+    request_id: int,
+    comments: str = "Cancelled by user",
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
     """Cancel a previously submitted attendance request."""
+    if dry_run:
+        return True, f"DRY-RUN: Would cancel attendance request #{request_id}"
     params = {
         "attendanceRequestID": request_id,
         "employeeID": client.auth.employee_id,
@@ -298,6 +360,7 @@ def punch_attendance(
     work_from: str = "Office",
     latitude: float = 0.0,
     longitude: float = 0.0,
+    dry_run: bool = False,
 ) -> Tuple[bool, str]:
     """Punch web attendance (Clock In / Clock Out)."""
     now = datetime.now()
@@ -320,6 +383,9 @@ def punch_attendance(
         "remarks": remarks,
         "workFrom": work_from,
     }
+    if dry_run:
+        return True, f"DRY-RUN: Would punch {punch_type} at {time_str} ({work_from})"
+
     status, resp = client.request("attendanceAnalysis/InsertAttendance", method="POST", json_data=payload)
     success = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
     msg = resp.get("message", "Attendance punch processed") if isinstance(resp, dict) else str(resp)
@@ -332,27 +398,34 @@ def submit_remote_work(
     remarks: str = "Work from home",
     latitude: float = 0.0,
     longitude: float = 0.0,
+    dry_run: bool = False,
 ) -> Tuple[bool, str]:
-    """Submit Remote Work (WFH) log."""
+    """Submit Remote Work (WFH) log using configured shift hours."""
     day = work_day or date.today()
-    date_str = day.strftime("%d-%b-%Y")
+    out_day = day + timedelta(days=1) if client.auth.shift_overnight else day
+    in_date_str = day.strftime("%d-%b-%Y")
+    out_date_str = out_day.strftime("%d-%b-%Y")
+    start_12h = format_time_12h(client.auth.shift_in)
+    end_12h = format_time_12h(client.auth.shift_out)
 
     payload = {
         "attendanceType": 1,
         "yearId": day.year,
         "monthId": day.month,
         "remoteId": 0,
-        "schInDate": date_str,
-        "schOutDate": date_str,
+        "schInDate": in_date_str,
+        "schOutDate": out_date_str,
         "breakTypeId": 0,
         "longitude": longitude,
         "latitude": latitude,
-        "shiftCompanyStartTime": "06:00:00 PM",
-        "shiftCompanyEndTime": "03:00:00 AM",
+        "shiftCompanyStartTime": start_12h,
+        "shiftCompanyEndTime": end_12h,
         "remarks": remarks,
     }
+    if dry_run:
+        return True, f"DRY-RUN: Would submit remote work for {in_date_str} ({start_12h} -> {end_12h})"
+
     status, resp = client.request("attendanceAnalysis/InsertRemoteWork", method="POST", json_data=payload)
     success = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
     msg = resp.get("message", "Remote work submitted") if isinstance(resp, dict) else str(resp)
     return success, msg
-

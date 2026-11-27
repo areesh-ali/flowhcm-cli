@@ -1,8 +1,9 @@
-"""Team, Managers, and Company Announcement services for FlowHCM."""
+"""Team, Managers, Company Announcements, and HR Policy services for FlowHCM."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 from flowhcm.client import FlowHCMClient
 from flowhcm.models import ManagerRecord, TeamMember
@@ -63,3 +64,25 @@ def get_hr_policies(client: FlowHCMClient) -> List[Dict[str, Any]]:
     elif isinstance(data, list):
         return data
     return []
+
+
+def download_dashboard_attachment(
+    client: FlowHCMClient,
+    file_name: str,
+    announcement_id: int = 0,
+    title: str = "",
+    created_on: str = "",
+    out_path: Optional[str | Path] = None,
+) -> Tuple[bytes, Optional[Path]]:
+    """Download an HR policy or news announcement attachment via EssDashboard/DownloadAttachment."""
+    dest = Path(out_path) if out_path else Path.cwd() / file_name
+    if dest.is_dir():
+        dest = dest / file_name
+    params = {
+        "fileName": file_name,
+        "announcementIDForEdit": announcement_id,
+        "announcementTitleForEdit": title,
+        "createdOn": created_on,
+    }
+    data, written, _ = client.download_file("EssDashboard/DownloadAttachment", method="GET", params=params, out_path=dest)
+    return data, written

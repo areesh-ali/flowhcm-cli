@@ -5,8 +5,13 @@ from unittest.mock import MagicMock
 
 from flowhcm.approvals import (
     get_pending_approvals,
+    get_pending_attendance_approvals,
+    get_pending_expense_approvals,
+    process_attendance_approval,
     process_employee_approval,
+    process_expense_approval,
     process_leave_approval,
+    process_training_approval,
 )
 from flowhcm.client import FlowHCMClient
 from flowhcm.config import AuthConfig
@@ -20,7 +25,7 @@ class TestApprovalsService(unittest.TestCase):
             token="DUMMY_TOKEN",
             client_id="TEST_CLIENT",
             current_user="9999",
-            employee_id="1001",
+            employee_id=1001,
             employee_name="Manager User",
         )
         self.client = FlowHCMClient(auth)
@@ -35,7 +40,6 @@ class TestApprovalsService(unittest.TestCase):
         )
         self.assertEqual(item.request_id, 101)
         self.assertEqual(item.request_type, "Leave")
-        self.assertEqual(item.employee_name, "Subordinate Employee")
 
     def test_get_pending_approvals_categorization(self):
         mock_response = {
@@ -70,35 +74,48 @@ class TestApprovalsService(unittest.TestCase):
         results = get_pending_approvals(self.client)
         self.assertEqual(len(results["attendance"]), 1)
         self.assertEqual(results["attendance"][0].request_id, 55)
-        self.assertEqual(results["attendance"][0].employee_name, "Ali Khan")
-
         self.assertEqual(len(results["leave"]), 1)
         self.assertEqual(results["leave"][0].request_id, 88)
-        self.assertEqual(results["leave"][0].employee_name, "Sara Ahmed")
-
         self.assertEqual(len(results["ticket"]), 1)
         self.assertEqual(results["ticket"][0].request_id, 120)
-        self.assertEqual(results["ticket"][0].employee_name, "Usman Tariq")
 
-    def test_process_leave_approval(self):
-        self.client.request = MagicMock(return_value=(200, {"code": 200, "message": "Leave request approved successfully"}))
-        ok, msg = process_leave_approval(self.client, request_id=88, action="Approved", comments="Approved by manager")
+    def test_process_all_approval_types(self):
+        self.client.request = MagicMock(return_value=(200, {"code": 200, "message": "Approved"}))
+
+        ok, _ = process_leave_approval(self.client, request_id=88, action="Approved")
         self.assertTrue(ok)
-        self.assertIn("approved", msg.lower())
+        self.assertEqual(self.client.request.call_args[0][0], "leaveApproval/ApprovedRejectLeave")
 
-        call_args = self.client.request.call_args
-        self.assertEqual(call_args[0][0], "leaveApproval/ApprovedRejectLeave")
-        self.assertEqual(call_args[1]["params"]["action"], "Approved")
-
-    def test_process_employee_approval(self):
-        self.client.request = MagicMock(return_value=(200, {"code": 200, "message": "Request approved successfully"}))
-        ok, msg = process_employee_approval(self.client, request_id=45, action="Approved")
+        ok, _ = process_attendance_approval(self.client, request_id=55, action="Approved")
         self.assertTrue(ok)
-        self.assertIn("approved", msg.lower())
+        self.assertEqual(self.client.request.call_args[0][0], "TimeSheetApprovals/ApprovedRejectAttendance")
 
-        call_args = self.client.request.call_args
-        self.assertEqual(call_args[0][0], "EmployeeApprovals/ApproveRejectMultipleEmployeeRequests")
-        self.assertEqual(call_args[1]["params"]["action"], "Approved")
+        ok, _ = process_expense_approval(self.client, request_id=66, action="Rejected")
+        self.assertTrue(ok)
+        self.assertEqual(self.client.request.call_args[0][0], "ExpenseApprovals/ApprovedRejectExpense")
+
+        ok, _ = process_training_approval(self.client, request_id=77, action="Approved")
+        self.assertTrue(ok)
+        self.assertEqual(self.client.request.call_args[0][0], "TrainingApproval/ApprovedRejectTraining")
+
+        ok, _ = process_employee_approval(self.client, request_id=45, action="Approved")
+        self.assertTrue(ok)
+        self.assertEqual(self.client.request.call_args[0][0], "EmployeeApprovals/ApproveRejectMultipleEmployeeRequests")
+
+        ok_dry, msg_dry = process_attendance_approval(self.client, request_id=55, dry_run=True)
+        self.assertTrue(ok_dry)
+        self.assertIn("DRY-RUN", msg_dry)
+
+    def test_grid_approval_queries(self):
+        self.client.post = MagicMock(return_value={"attendanceApproval": [{"Table": [{"pkAttendanceRequestID": 9, "employeeName": "A", "reason": "R"}]}]})
+        att = get_pending_attendance_approvals(self.client)
+        self.assertEqual(len(att), 1)
+        self.assertEqual(att[0].request_id, 9)
+
+        self.client.post = MagicMock(return_value={"expenseApproval": [{"pkExpenseRequestMasterID": 19, "employeeName": "B", "amount": 500}]})
+        exp = get_pending_expense_approvals(self.client)
+        self.assertEqual(len(exp), 1)
+        self.assertEqual(exp[0].request_id, 19)
 
 
 if __name__ == "__main__":

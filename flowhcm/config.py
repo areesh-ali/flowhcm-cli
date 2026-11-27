@@ -1,4 +1,4 @@
-"""Configuration loader and credential manager for FlowHCM."""
+"""Configuration loader and multi-profile credential manager for FlowHCM."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 DEFAULT_TIMEZONE = "UTC"
 DEFAULT_SHIFT_IN = "09:00:00"
@@ -53,29 +53,92 @@ class AuthConfig:
         return hdrs
 
 
-def find_env_file(explicit_path: Optional[str | Path] = None) -> Path:
-    """Find the .env file in standard locations or use the explicit path."""
+def config_dir() -> Path:
+    """Return XDG-compatible FlowHCM config directory."""
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    base = Path(xdg).expanduser() if xdg else Path.home() / ".config"
+    return base / "flowhcm"
+
+
+def profiles_dir() -> Path:
+    """Return directory storing named FlowHCM environment profiles."""
+    return config_dir() / "profiles"
+
+
+def profile_env_path(profile_name: str) -> Path:
+    """Return the .env path for a named profile."""
+    clean = re.sub(r"[^a-zA-Z0-9._-]", "_", profile_name.strip())
+    if not clean:
+        raise ValueError("Profile name must not be empty.")
+    return profiles_dir() / f"{clean}.env"
+
+
+def list_profiles() -> List[str]:
+    """List saved named profiles under ~/.config/flowhcm/profiles/."""
+    pdir = profiles_dir()
+    if not pdir.is_dir():
+        return []
+    return sorted(p.stem for p in pdir.glob("*.env") if p.is_file())
+
+
+def get_active_profile_name() -> Optional[str]:
+    """Read active profile name if configured via ~/.config/flowhcm/active_profile."""
+    marker = config_dir() / "active_profile"
+    if marker.is_file():
+        name = marker.read_text(encoding="utf-8").strip()
+        if name:
+            return name
+    return None
+
+
+def set_active_profile(profile_name: Optional[str]) -> None:
+    """Set or clear the active named profile."""
+    marker = config_dir() / "active_profile"
+    if not profile_name:
+        if marker.exists():
+            marker.unlink()
+        return
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(profile_name.strip() + "\n", encoding="utf-8")
+
+
+def find_env_file(
+    explicit_path: Optional[str | Path] = None,
+    profile: Optional[str] = None,
+) -> Path:
+    """Find the .env file in standard locations, named profile, or explicit path."""
     if explicit_path:
         return Path(explicit_path).expanduser().resolve()
 
+    if profile:
+        return profile_env_path(profile)
+
+    active = get_active_profile_name()
+    if active:
+        active_path = profile_env_path(active)
+        if active_path.is_file():
+            return active_path
+
+    repo_root = Path(__file__).parent.parent
     search_paths = [
         Path.cwd() / ".env",
-        Path(__file__).parent.parent / ".env",
-        Path.home() / ".config" / "flowhcm" / ".env",
+        repo_root / ".env",
+        config_dir() / ".env",
     ]
     for sp in search_paths:
         if sp.is_file():
             return sp
 
-    # Default to .env in current working directory or project root
-    cwd_env = Path.cwd() / ".env"
+    # For new setups: write to ./.env if running inside a source checkout, else XDG config dir
     if (Path.cwd() / "flowhcm").is_dir():
-        return cwd_env
-    return Path(__file__).parent.parent / ".env"
+        return Path.cwd() / ".env"
+    if (repo_root / "pyproject.toml").is_file() and os.access(repo_root, os.W_OK):
+        return repo_root / ".env"
+    return config_dir() / ".env"
 
 
 def load_env_file(path: Path) -> dict[str, str]:
-    """Parse key=value pairs from a .env file."""
+    """Parse key=value pairs from a .env file without mutating global os.environ."""
     out: dict[str, str] = {}
     if not path.is_file():
         return out
@@ -89,13 +152,11 @@ def load_env_file(path: Path) -> dict[str, str]:
         val = val.strip().strip("'").strip('"')
         if key:
             out[key] = val
-            if key not in os.environ:
-                os.environ[key] = val
     return out
 
 
 def save_env_file(path: Path, updates: dict[str, str]) -> None:
-    """Safely update or append key=value entries in a .env file."""
+    """Safely update or append key=value entries in a .env file with restrictive permissions."""
     path.parent.mkdir(parents=True, exist_ok=True)
     existing_lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
     new_lines: list[str] = []
@@ -117,6 +178,10 @@ def save_env_file(path: Path, updates: dict[str, str]) -> None:
             new_lines.append(f"{k}={v}")
 
     path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
 
 
 def parse_curl_command(curl_text: str) -> dict[str, str]:
@@ -174,6 +239,7 @@ def _parse_bool(val: str, default: bool = False) -> bool:
 
 def resolve_auth_config(
     explicit_env: Optional[str | Path] = None,
+    profile: Optional[str] = None,
     token: Optional[str] = None,
     client_id: Optional[str] = None,
     current_user: Optional[str] = None,
@@ -184,17 +250,24 @@ def resolve_auth_config(
     origin: Optional[str] = None,
     timezone: Optional[str] = None,
 ) -> AuthConfig:
-    """Resolve configuration from CLI flags -> environment variables -> .env file -> defaults."""
-    env_file = find_env_file(explicit_env)
+    """Resolve configuration from CLI flags -> explicit env/profile or OS env -> .env -> defaults."""
+    env_file = find_env_file(explicit_env, profile=profile)
     file_env = load_env_file(env_file)
+    prefer_file = bool(explicit_env or profile)
 
     def pick(flag_val: Any, env_key: str, default: str = "") -> str:
         if flag_val is not None and str(flag_val).strip() != "":
             return str(flag_val).strip()
-        if env_key in os.environ and os.environ[env_key].strip() != "":
-            return os.environ[env_key].strip()
-        if env_key in file_env and file_env[env_key].strip() != "":
-            return file_env[env_key].strip()
+        if prefer_file:
+            if env_key in file_env and file_env[env_key].strip() != "":
+                return file_env[env_key].strip()
+            if env_key in os.environ and os.environ[env_key].strip() != "":
+                return os.environ[env_key].strip()
+        else:
+            if env_key in os.environ and os.environ[env_key].strip() != "":
+                return os.environ[env_key].strip()
+            if env_key in file_env and file_env[env_key].strip() != "":
+                return file_env[env_key].strip()
         return default
 
     res_token = pick(token, "FLOWHCM_TOKEN")

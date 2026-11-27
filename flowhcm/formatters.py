@@ -1,47 +1,59 @@
-"""Terminal output formatters, color styling, and tabular displays."""
+"""Terminal output formatters, color styling, JSON envelopes, and tabular displays."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
-from typing import Any, List, Optional
+from typing import Any, List, Optional, TextIO
 
 USE_COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
 
 
-def colorize(text: str, color_code: str) -> str:
-    if not USE_COLOR:
+def should_use_color(stream: Optional[TextIO] = None) -> bool:
+    """Dynamically determine whether ANSI color should be emitted on a stream."""
+    if "NO_COLOR" in os.environ:
+        return False
+    target = stream or sys.stdout
+    try:
+        return bool(target.isatty())
+    except Exception:
+        return False
+
+
+def colorize(text: str, color_code: str, stream: Optional[TextIO] = None) -> str:
+    if not should_use_color(stream):
         return text
     return f"\033[{color_code}m{text}\033[0m"
 
 
-def green(text: str) -> str:
-    return colorize(text, "32")
+def green(text: str, stream: Optional[TextIO] = None) -> str:
+    return colorize(text, "32", stream)
 
 
-def red(text: str) -> str:
-    return colorize(text, "31")
+def red(text: str, stream: Optional[TextIO] = None) -> str:
+    return colorize(text, "31", stream)
 
 
-def yellow(text: str) -> str:
-    return colorize(text, "33")
+def yellow(text: str, stream: Optional[TextIO] = None) -> str:
+    return colorize(text, "33", stream)
 
 
-def blue(text: str) -> str:
-    return colorize(text, "34")
+def blue(text: str, stream: Optional[TextIO] = None) -> str:
+    return colorize(text, "34", stream)
 
 
-def cyan(text: str) -> str:
-    return colorize(text, "36")
+def cyan(text: str, stream: Optional[TextIO] = None) -> str:
+    return colorize(text, "36", stream)
 
 
-def bold(text: str) -> str:
-    return colorize(text, "1")
+def bold(text: str, stream: Optional[TextIO] = None) -> str:
+    return colorize(text, "1", stream)
 
 
-def dim(text: str) -> str:
-    return colorize(text, "2")
+def dim(text: str, stream: Optional[TextIO] = None) -> str:
+    return colorize(text, "2", stream)
 
 
 def badge_for_flag(flag: str) -> str:
@@ -63,11 +75,11 @@ def badge_for_flag(flag: str) -> str:
 
 def badge_for_status(status: str) -> str:
     lower = (status or "").lower()
-    if lower in ("approved", "valid request", "forcefully approved"):
+    if lower in ("approved", "valid request", "forcefully approved", "resolved", "closed", "read"):
         return green(f"✓ {status}")
     elif lower in ("rejected", "cancelled", "failed"):
         return red(f"✗ {status}")
-    elif lower in ("pending", "none", ""):
+    elif lower in ("pending", "none", "open", "unread", ""):
         return yellow(f"⏳ {status or 'Pending'}")
     return status
 
@@ -86,9 +98,7 @@ def format_table(
     str_rows: List[List[str]] = []
     plain_rows: List[List[str]] = []
 
-    # Strip ANSI escape codes when calculating column widths
     ansi_re = r"\033\[[0-9;]*m"
-    import re
 
     for row in rows:
         s_row = [str(cell) for cell in row]
@@ -136,3 +146,11 @@ def format_table(
 
 def format_json(data: Any) -> str:
     return json.dumps(data, indent=2, default=str)
+
+
+def format_error_json(message: str, error_type: str = "error", status_code: int = 0) -> str:
+    """Format a structured JSON error payload for machine consumers."""
+    payload: dict[str, Any] = {"ok": False, "error": {"type": error_type, "message": message}}
+    if status_code:
+        payload["error"]["status_code"] = status_code
+    return json.dumps(payload, indent=2, default=str)

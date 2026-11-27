@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 from flowhcm.client import FlowHCMClient
-from flowhcm.models import DATE_FMT_API, LeaveBalance, LeaveRequestRecord, parse_date
+from flowhcm.models import (
+    DATE_FMT_API,
+    LeaveBalance,
+    LeaveDayCountResult,
+    LeaveRequestRecord,
+    parse_date,
+)
 
 
 def get_leave_balances(client: FlowHCMClient) -> List[LeaveBalance]:
@@ -39,13 +46,11 @@ def resolve_leave_quota(client: FlowHCMClient, query: str) -> Optional[LeaveBala
     balances = get_leave_balances(client)
     q = query.strip().lower()
 
-    # Exact or substring match
     for b in balances:
         name = b.leave_type_name.lower()
         if q == name or q in name:
             return b
 
-    # Common aliases
     aliases = {
         "pto": "annual",
         "vacation": "annual",
@@ -59,6 +64,49 @@ def resolve_leave_quota(client: FlowHCMClient, query: str) -> Optional[LeaveBala
                 return b
 
     return None
+
+
+def get_leave_durations(client: FlowHCMClient, leave_type_id: int) -> List[Dict[str, Any]]:
+    """Fetch valid leave duration options (Full Day, Half Day, Short Leave) for a leave type."""
+    status, resp = client.request(
+        "leaveRequest/GetLeaveTypeDurationData",
+        method="POST",
+        params={"leaveTypeId": leave_type_id},
+        raw_data=b"",
+    )
+    if status == 200 and isinstance(resp, dict):
+        return resp.get("leaveTypeDuration", []) or []
+    return []
+
+
+def get_leave_day_count(
+    client: FlowHCMClient,
+    from_date: date | str,
+    to_date: Optional[date | str] = None,
+    leave_type_id: int = 0,
+    duration_id: int = 702,
+) -> LeaveDayCountResult:
+    """Preview effective leave days & sandwich-rule impact before submitting."""
+    from_dt = parse_date(from_date)
+    to_dt = parse_date(to_date) if to_date else from_dt
+    params = {
+        "fromDate": from_dt.strftime(DATE_FMT_API),
+        "toDate": to_dt.strftime(DATE_FMT_API),
+        "leaveDuration": duration_id,
+        "employeeID": int(client.auth.employee_id or 0),
+        "leaveTypeID": leave_type_id,
+    }
+    status, resp = client.request("leaveRequest/GetLeaveDayCount", method="POST", params=params, raw_data=b"")
+    if status == 200 and isinstance(resp, dict):
+        infos = resp.get("informations", [{}])
+        info = infos[0] if infos and isinstance(infos[0], dict) else {}
+        return LeaveDayCountResult(
+            club_count=float(info.get("clubCount", 0) or 0),
+            sandwich_count=float(info.get("sandwichCount", 0) or 0),
+            message=resp.get("message", ""),
+            raw_data=resp,
+        )
+    return LeaveDayCountResult(club_count=0.0, sandwich_count=0.0, message=str(resp))
 
 
 def get_leave_requests(client: FlowHCMClient, page_size: int = 20) -> List[LeaveRequestRecord]:
@@ -88,6 +136,7 @@ def get_leave_requests(client: FlowHCMClient, page_size: int = 20) -> List[Leave
                     to_date=item.get("toDate", ""),
                     status=item.get("status") or item.get("leaveStatusName") or "Pending",
                     reason=item.get("reason", "") or "--",
+                    leave_type_id=int(item.get("fkLeaveType") or item.get("fkLeaveTypeID") or item.get("leaveTypeID") or 0),
                     raw_data=item,
                 )
             )
@@ -101,9 +150,11 @@ def submit_leave_request(
     to_date: Optional[date | str] = None,
     reason: Optional[str] = None,
     duration_id: int = 702,  # 702 = Full Day
+    attachment_path: Optional[str | Path] = None,
+    sandwich_days: int = 0,
     dry_run: bool = False,
 ) -> Tuple[bool, str, Optional[int]]:
-    """Submit a leave request with automatic quota resolution and email dispatch."""
+    """Submit a leave request with automatic quota resolution, optional attachment, and email dispatch."""
     quota = resolve_leave_quota(client, leave_type_query)
     if not quota:
         all_quotas = get_leave_balances(client)
@@ -119,6 +170,10 @@ def submit_leave_request(
     to_s = to_dt.strftime(DATE_FMT_API)
     req_reason = reason or quota.leave_type_name
 
+    file_data, ext, file_name = ("", "", "")
+    if attachment_path:
+        file_data, ext, file_name = FlowHCMClient.encode_attachment(attachment_path)
+
     payload = {
         "fkEmployeeID": client.auth.employee_id,
         "reason": req_reason,
@@ -127,18 +182,19 @@ def submit_leave_request(
         "fkLeaveType": quota.leave_type_id,
         "fkLeaveDurationID": duration_id,
         "leaveAccuralId": quota.accrual_id,
-        "fileData": "",
-        "extension": "",
-        "fileName": "",
+        "fileData": file_data,
+        "extension": ext,
+        "fileName": file_name,
         "empLeaveQuotaID": quota.quota_id,
         "isStationLeave": 0,
         "StationAddress": "",
     }
 
     if dry_run:
-        return True, f"DRY-RUN payload for {quota.leave_type_name} ({from_s} to {to_s})", None
+        attach_note = f" with attachment '{file_name}'" if file_name else ""
+        return True, f"DRY-RUN payload for {quota.leave_type_name} ({from_s} to {to_s}){attach_note}", None
 
-    params = {"employeeName": client.auth.employee_name, "sandwitchDays": 0}
+    params = {"employeeName": client.auth.employee_name, "sandwitchDays": int(sandwich_days)}
     status, resp = client.request("leaveRequest/InsertLeaveRequest", method="POST", params=params, json_data=payload)
 
     success = status == 200 and isinstance(resp, dict) and resp.get("code") == 200
@@ -146,9 +202,9 @@ def submit_leave_request(
     msg = ""
 
     if success and isinstance(resp, dict):
-        leave_id = resp.get("informations", [{}])[0].get("leaveRequestID")
+        infos = resp.get("informations", [{}])
+        leave_id = infos[0].get("leaveRequestID") if infos and isinstance(infos[0], dict) else None
         msg = f"Leave Request created successfully (id={leave_id})"
-        # Send confirmation email
         if leave_id:
             try:
                 client.request(f"leaveRequest/SendEmail?leaveMasterId={leave_id}", method="POST", raw_data=b"")
@@ -163,14 +219,30 @@ def submit_leave_request(
 def cancel_leave_request(
     client: FlowHCMClient,
     request_id: int,
-    leave_type_id: int = 9,
+    leave_type_id: Optional[int] = None,
     comments: str = "Cancelled by user",
+    dry_run: bool = False,
 ) -> Tuple[bool, str]:
-    """Cancel a previously submitted leave request."""
+    """Cancel a previously submitted leave request (auto-resolving leaveTypeID when omitted)."""
+    resolved_type_id = leave_type_id
+    if resolved_type_id is None:
+        try:
+            for req in get_leave_requests(client, page_size=50):
+                if req.master_id == request_id and req.leave_type_id:
+                    resolved_type_id = req.leave_type_id
+                    break
+        except Exception:
+            pass
+    if resolved_type_id is None:
+        resolved_type_id = 9
+
+    if dry_run:
+        return True, f"DRY-RUN: Would cancel leave request #{request_id} (leaveTypeID={resolved_type_id})"
+
     params = {
         "leaveRequestID": request_id,
         "employeeID": client.auth.employee_id,
-        "leaveTypeID": leave_type_id,
+        "leaveTypeID": resolved_type_id,
         "employeeName": client.auth.employee_name,
         "comments": comments,
     }
@@ -187,3 +259,27 @@ def get_leave_approval_route(client: FlowHCMClient, request_id: int) -> List[dic
     if status == 200 and isinstance(resp, dict):
         return resp.get("leaveApprovalRoute", [])
     return []
+
+
+def download_leave_attachment(
+    client: FlowHCMClient,
+    file_name: str,
+    leave_request_id: int,
+    title: str = "",
+    created_on: str = "",
+    out_path: Optional[str | Path] = None,
+) -> Tuple[bytes, Optional[Path]]:
+    """Download an attachment linked to a leave request."""
+    params = {
+        "fileName": file_name,
+        "pkLeaveRequestMasterID": leave_request_id,
+        "title": title,
+        "createdOn": created_on,
+    }
+    data, written, _ = client.download_file(
+        "leaveRequest/DownloadAttachment",
+        method="GET",
+        params=params,
+        out_path=out_path,
+    )
+    return data, written

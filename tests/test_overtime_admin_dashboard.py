@@ -226,8 +226,8 @@ class TestOvertimeAdminDashboard(unittest.TestCase):
         self.assertTrue(process_recruitment_approval(self.client, 92, dry_run=True)[0])
 
     @patch("flowhcm.cli.get_client")
-    @patch("flowhcm.cli_extended.list_overtime_requests")
-    @patch("flowhcm.cli_extended.list_employees")
+    @patch("flowhcm.cli_app.payroll_overtime_cmds.list_overtime_requests")
+    @patch("flowhcm.cli_app.approvals_admin_cmds.list_employees")
     def test_cli_overtime_dashboard_and_admin_routing(self, mock_emps, mock_ot, mock_get_client):
         mock_get_client.return_value = self.client
         mock_ot.return_value = [{"pkOvertimeRequestId": 62565, "title": "TMN launch day"}]

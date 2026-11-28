@@ -90,9 +90,10 @@ class FlowHCMClient:
             if e.code == 401:
                 raise TokenExpiredError(
                     "FlowHCM token is expired or unauthorized (HTTP 401).\n"
-                    "Please log into FlowHCM web app and run:\n"
+                    "Refresh automatically in your browser:\n"
+                    "  flowhcm auth refresh\n"
+                    "Or manually via:\n"
                     "  flowhcm auth set-curl \"<copied-curl>\"\n"
-                    "or:\n"
                     "  flowhcm auth set-token <token>",
                     status_code=401,
                     response_data=parsed_err,

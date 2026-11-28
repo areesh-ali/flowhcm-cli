@@ -28,7 +28,9 @@ from flowhcm.attendance import (
 )
 from flowhcm.client import FlowHCMAPIError, TokenExpiredError
 from flowhcm.cockpit import get_today_snapshot, get_unified_inbox
+from flowhcm.config import find_env_file, get_active_profile_name, load_env_file, resolve_auth_config, save_env_file
 from flowhcm.core.protocols import FlowHCMTransport
+from flowhcm.services.auth_browser import capture_browser_auth, default_browser_profile_dir
 from flowhcm.dashboard import DASHBOARD_PANELS, fetch_dashboard_panel, list_dashboard_panels
 from flowhcm.expense import list_expenses
 from flowhcm.formatters import badge_for_flag, badge_for_status, bold, cyan, dim, green, red, yellow
@@ -147,6 +149,7 @@ class FlowHCMInteractiveUI:
                     ("5", "Inbox & Managerial Approvals"),
                     ("6", "All 57 Dashboards (ESS, Company, HelpDesk, Recruitment, Payroll)"),
                     ("7", "Admin & HR (Employees, Holidays, Closing, System Logs)"),
+                    ("8", "Auth & Browser Token Refresh"),
                     ("q", "Quit"),
                 ],
             )
@@ -167,6 +170,8 @@ class FlowHCMInteractiveUI:
                 self._screen_dashboards()
             elif choice == "7":
                 self._screen_admin()
+            elif choice == "8":
+                self._screen_auth()
 
     def _screen_today(self, cached_snap: Optional[Dict[str, Any]]) -> None:
         snap = cached_snap or self._safe("Refreshing cockpit...", lambda: get_today_snapshot(self.client))
@@ -427,6 +432,52 @@ class FlowHCMInteractiveUI:
             rows = self._safe("Fetching system logs...", lambda: list_system_logs(self.client, log_type=ltype, page_size=15))
             if rows is not None:
                 self._print(render_panel(f"System Logs ({ltype})", [str(r)[:100] for r in rows[:15]] or [dim("None")]))
+        self._pause()
+
+    def _screen_auth(self) -> None:
+        env_path = getattr(self.client.auth, "env_file", None) or find_env_file()
+        file_env = load_env_file(env_path)
+        origin = file_env.get("FLOWHCM_ORIGIN") or getattr(self.client.auth, "origin", "")
+
+        ch = self._choose(
+            "Authentication & Browser Token Refresh",
+            [
+                ("1", "Check Token Validity"),
+                ("2", "Refresh Token in Browser (reuses saved session)"),
+                ("3", "Login with Domain in Browser (fresh sign-in)"),
+                ("b", "Back"),
+            ],
+        )
+        if ch == "b":
+            return
+        if ch == "1":
+            res = self._safe("Checking token validity...", self.client.check_token_expiry)
+            if res is not None:
+                valid = res.get("code") == 200 and res.get("IsTokenExist") is not False
+                self._print(green("✓ Token is VALID.") if valid else red("✗ Token is EXPIRED. Choose option 2 or 3 to refresh."))
+        elif ch in ("2", "3"):
+            domain = self._ask("FlowHCM web domain", origin)
+            if not domain:
+                self._print(red("Domain is required."))
+                self._pause()
+                return
+            profile_name = get_active_profile_name()
+            creds = self._safe(
+                "Waiting for Chrome login...",
+                lambda: capture_browser_auth(
+                    domain,
+                    profile_dir=default_browser_profile_dir(profile_name),
+                    existing_token=file_env.get("FLOWHCM_TOKEN", ""),
+                    force_new_login=(ch == "3"),
+                ),
+            )
+            if creds:
+                save_env_file(env_path, creds)
+                try:
+                    self.client.auth = resolve_auth_config(env_file=env_path)
+                except Exception:
+                    pass
+                self._print(green(f"✓ Saved refreshed credentials to {env_path}."))
         self._pause()
 
 

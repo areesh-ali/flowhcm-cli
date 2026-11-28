@@ -77,6 +77,7 @@ from flowhcm.leave import (
 )
 from flowhcm.models import ShiftConfig
 from flowhcm.notifications import get_notifications, mark_notifications_read
+from flowhcm.services.auth_browser import capture_browser_auth, extract_credentials_from_request
 from flowhcm.payroll import (
     build_payslip_viewer_url,
     download_payslip_pdf,
@@ -222,4 +223,6 @@ __all__ = [
     "send_missing_attendance_email",
     "send_absent_days_email",
     "update_leave_quota",
+    "capture_browser_auth",
+    "extract_credentials_from_request",
 ]

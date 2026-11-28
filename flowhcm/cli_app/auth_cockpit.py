@@ -6,7 +6,9 @@ import argparse
 import getpass
 import json
 import sys
-from typing import Any
+import tempfile
+from pathlib import Path
+from typing import Any, Optional
 
 from flowhcm.cli_app.common import print_action_result, resolve_client
 from flowhcm.client import FlowHCMClient
@@ -24,6 +26,7 @@ from flowhcm.config import (
 from flowhcm.dashboard import get_full_dashboard
 from flowhcm.formatters import badge_for_status, bold, cyan, dim, format_json, format_table, green, red, yellow
 from flowhcm.notifications import get_notifications, mark_notified, mark_notifications_read
+from flowhcm.services.auth_browser import capture_browser_auth, default_browser_profile_dir
 from flowhcm.ui import render_box_table, render_panel, render_progress_bar, render_stat_grid, spinner
 
 
@@ -59,8 +62,9 @@ def handle_auth_status(args: argparse.Namespace) -> int:
             print(green("\n✓ Token is VALID and active."))
             return 0
         print(red("\n✗ Token is EXPIRED or invalid (IsTokenExist: false)."))
-        print(yellow('  Log into FlowHCM and run: flowhcm auth set-curl "<copied-curl>"'))
-        print(yellow("  Or run: flowhcm auth login --email <your-email>"))
+        print(yellow("  Refresh automatically in browser: flowhcm auth refresh"))
+        print(yellow('  Or paste cURL:                    flowhcm auth set-curl "<copied-curl>"'))
+        print(yellow("  Or log in directly:               flowhcm auth login --email <your-email>"))
         return 1
     except Exception as e:
         if as_json:
@@ -207,16 +211,106 @@ def handle_auth_set_curl(args: argparse.Namespace) -> int:
     return handle_auth_status(args)
 
 
+def _run_browser_auth(
+    args: argparse.Namespace,
+    *,
+    default_domain: str = "",
+    force_new_login: bool = False,
+) -> int:
+    """Shared handler for ``auth browser`` and ``auth refresh``."""
+    env_path = find_env_file(getattr(args, "env_file", None), profile=getattr(args, "profile", None))
+    file_env = load_env_file(env_path)
+    as_json = bool(getattr(args, "json", False))
+
+    domain = (getattr(args, "domain", None) or default_domain or file_env.get("FLOWHCM_ORIGIN", "")).strip()
+    if not domain:
+        if as_json or not sys.stdin.isatty():
+            msg = "Missing FlowHCM domain. Pass --domain <company.flowhcm.com> or set FLOWHCM_ORIGIN."
+            if as_json:
+                print(format_json({"ok": False, "error": msg}))
+            else:
+                print(red(f"✗ {msg}"), file=sys.stderr)
+            return 1
+        domain = input(bold("FlowHCM web domain (e.g. futurenostics.flowhcm.com): ")).strip()
+    if not domain:
+        print(red("✗ FlowHCM domain is required."), file=sys.stderr)
+        return 1
+
+    timeout_seconds = float(getattr(args, "timeout", 300.0) or 300.0)
+    no_persist = bool(getattr(args, "no_persist", False))
+    profile_name = getattr(args, "profile", None) or get_active_profile_name()
+
+    if not as_json:
+        print(bold("\n=== FlowHCM Browser Authentication ==="))
+        print(f"Portal:  {cyan(domain)}")
+        print(f"Target:  {cyan(str(env_path))}")
+        print(dim("Opening Chrome... Sign in if prompted; the browser will close automatically once captured."))
+
+    try:
+        if no_persist:
+            with tempfile.TemporaryDirectory(prefix="flowhcm-browser-") as tmpdir:
+                creds = capture_browser_auth(
+                    domain,
+                    profile_dir=Path(tmpdir),
+                    timeout_seconds=timeout_seconds,
+                    existing_token=file_env.get("FLOWHCM_TOKEN", ""),
+                    force_new_login=force_new_login,
+                )
+        else:
+            creds = capture_browser_auth(
+                domain,
+                profile_dir=default_browser_profile_dir(profile_name),
+                timeout_seconds=timeout_seconds,
+                existing_token=file_env.get("FLOWHCM_TOKEN", ""),
+                force_new_login=force_new_login,
+            )
+    except Exception as exc:
+        if as_json:
+            print(format_json({"ok": False, "error": str(exc)}))
+        else:
+            print(red(f"\n✗ Browser capture failed: {exc}"), file=sys.stderr)
+        return 1
+
+    save_env_file(env_path, creds)
+    if not as_json:
+        print(green(f"\n✓ Captured and saved credentials to {env_path}:"))
+        for k, v in creds.items():
+            masked = v if len(v) < 24 else f"{v[:8]}...{v[-8:]}"
+            print(f"  {bold(k)} = {cyan(masked)}")
+        _autofetch_profile_into_env(env_path, args)
+    return handle_auth_status(args)
+
+
+def handle_auth_browser(args: argparse.Namespace) -> int:
+    return _run_browser_auth(
+        args,
+        force_new_login=bool(getattr(args, "force", False)),
+    )
+
+
+def handle_auth_refresh(args: argparse.Namespace) -> int:
+    return _run_browser_auth(
+        args,
+        force_new_login=bool(getattr(args, "force", False)),
+    )
+
+
 def handle_auth_setup(args: argparse.Namespace) -> int:
     env_path = find_env_file(getattr(args, "env_file", None), profile=getattr(args, "profile", None))
     print(bold("\n=== FlowHCM CLI Setup Wizard ==="))
     print(f"Config will be saved to: {cyan(str(env_path))}\n")
     print("Choose setup method:")
-    print(f"  {bold('1.')} Paste a cURL command from browser DevTools {green('(Recommended - auto-detects server & token)')}")
-    print(f"  {bold('2.')} Enter FlowHCM server details and log in with email/password\n")
+    print(f"  {bold('1.')} Open FlowHCM in Chrome & auto-capture credentials {green('(Recommended - works with SSO/OTP)')}")
+    print(f"  {bold('2.')} Paste a cURL command from browser DevTools")
+    print(f"  {bold('3.')} Enter FlowHCM server details and log in with email/password\n")
 
-    choice = input(bold("Select option [1/2] (default 1): ")).strip() or "1"
-    rc = handle_auth_set_curl(args) if choice == "1" else handle_auth_login(args)
+    choice = input(bold("Select option [1/2/3] (default 1): ")).strip() or "1"
+    if choice == "1":
+        rc = handle_auth_browser(args)
+    elif choice == "2":
+        rc = handle_auth_set_curl(args)
+    else:
+        rc = handle_auth_login(args)
 
     if rc == 0:
         print(bold("\n--- Optional Default Shift & Timezone ---"))
@@ -437,6 +531,20 @@ def register_auth_and_cockpit(sub: Any, global_parent: argparse.ArgumentParser, 
     p_a_curl = add_leaf(sub_auth, "set-curl", "Extract credentials from a pasted cURL command")
     p_a_curl.add_argument("curl_text", nargs="?", help="cURL command string (or omit to paste interactively)")
     p_a_curl.set_defaults(func=handle_auth_set_curl)
+
+    p_a_browser = add_leaf(sub_auth, "browser", "Open FlowHCM portal in Chrome and auto-capture login credentials")
+    p_a_browser.add_argument("--domain", help="FlowHCM web domain or URL (e.g. futurenostics.flowhcm.com)")
+    p_a_browser.add_argument("--timeout", type=float, default=300.0, help="Seconds to wait for login (default: 300)")
+    p_a_browser.add_argument("--no-persist", action="store_true", help="Use an ephemeral browser profile (do not remember session)")
+    p_a_browser.add_argument("--force", action="store_true", help="Clear saved browser session and force a fresh login")
+    p_a_browser.set_defaults(func=handle_auth_browser)
+
+    p_a_refresh = add_leaf(sub_auth, "refresh", "Refresh FlowHCM token via browser session (auto-opens saved domain)")
+    p_a_refresh.add_argument("--domain", help="Override saved FLOWHCM_ORIGIN domain")
+    p_a_refresh.add_argument("--timeout", type=float, default=300.0, help="Seconds to wait for login (default: 300)")
+    p_a_refresh.add_argument("--no-persist", action="store_true", help="Use an ephemeral browser profile")
+    p_a_refresh.add_argument("--force", action="store_true", help="Clear saved browser session and require fresh sign-in")
+    p_a_refresh.set_defaults(func=handle_auth_refresh)
 
     add_leaf(sub_auth, "profiles", "List saved multi-workspace profiles").set_defaults(func=handle_auth_profiles)
     p_a_use = add_leaf(sub_auth, "use-profile", "Set active named profile (or 'default' to clear)")

@@ -49,9 +49,19 @@ flowhcm --help
 ./flowhcm.py init
 ```
 
-Choose either:
-1. **Paste a cURL command from DevTools** *(Recommended — auto-detects your API server, portal URL, client ID, token, and employee profile)*
-2. **Manual Email/Password Login** *(Prompts for API Base URL, Portal URL, Client ID, Email, and Password)*
+Choose one of three setup methods:
+1. **Open FlowHCM in Chrome & auto-capture** *(Recommended — enter your domain like `futurenostics.flowhcm.com`, sign in once including SSO/OTP, and credentials are extracted automatically before Chrome closes)*
+2. **Paste a cURL command from DevTools** *(Auto-detects your API server, portal URL, client ID, token, and employee profile)*
+3. **Manual Email/Password Login** *(Prompts for API Base URL, Portal URL, Client ID, Email, and Password)*
+
+#### Browser Auto-Capture & One-Command Token Refresh:
+```bash
+# First-time setup (prompts for domain or pass --domain)
+./flowhcm.py auth browser --domain futurenostics.flowhcm.com
+
+# Refresh expired token later (reuses saved domain & Chrome profile, closes automatically)
+./flowhcm.py auth refresh
+```
 
 #### How to copy a cURL command from your browser:
 1. Log into your company's FlowHCM web portal in Chrome/Edge/Firefox.
@@ -124,6 +134,8 @@ flowhcm notify read 101 102
 
 ```bash
 flowhcm init
+flowhcm auth browser --domain company.flowhcm.com  # Auto-capture login from Chrome
+flowhcm auth refresh                               # Refresh expired token via Chrome
 flowhcm auth set-curl
 flowhcm auth login --email user@company.com
 flowhcm auth verify-otp 123456

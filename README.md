@@ -106,11 +106,13 @@ flowhcm attendance status --month 11 --year 2026 --json
 
 ## Command Reference
 
-### 1. Daily Cockpit, Inbox & Notifications (`today`, `inbox`, `notify`)
+### 1. Interactive Terminal UI & Daily Cockpit (`ui`, `today`, `inbox`, `notify`)
 
 ```bash
-flowhcm today
+flowhcm ui                       # Launch interactive human terminal UI (menus, cards, tables)
+flowhcm today                    # Visual cockpit with KPI stat cards & leave progress bars
 flowhcm today --oneline          # Compact status for tmux / shell prompt
+flowhcm today --json             # Pure JSON for scripts and AI agents
 flowhcm inbox                    # Pending approvals + unread alerts
 flowhcm notify list              # Unread notifications
 flowhcm notify list --all        # Full notification history
@@ -184,19 +186,43 @@ flowhcm approvals reject <request_id> --type expense --comments "Attach receipt"
 flowhcm approvals approve-all --type attendance --dry-run
 ```
 
-Supports `--type`: `leave`, `attendance`, `expense`, `training`, `employee`.
+Supports `--type`: `leave`, `attendance`, `expense`, `training`, `employee`, `payroll`, `performance`, `recruitment`.
 
-### 7. Payroll & Tax Certificates (`payroll`)
+### 7. Overtime, Payroll & Tax Certificates (`overtime`, `payroll`)
 
 ```bash
+flowhcm overtime hours --date 2026-11-01
+flowhcm overtime submit --date 2026-11-01 --title "TMN launch day" --dry-run
+flowhcm overtime list
+
 flowhcm payroll list
 flowhcm payroll download --month November --year 2026 --out ./payslips/
 flowhcm payroll tax-cert --fiscal-year 2025-2026 --out ./tax_2025.pdf
 flowhcm payroll link --month November --year 2026
+flowhcm payroll advance-list
+flowhcm payroll loan-list
+flowhcm payroll loan-balance
 flowhcm payroll breakdown --month 11 --year 2026
 flowhcm payroll yearly
 flowhcm payroll history
 flowhcm payroll trends
+```
+
+### 8. Dashboards & Admin (`dashboard`, `admin`)
+
+```bash
+flowhcm dashboard catalog
+flowhcm dashboard company-attendance --date 2026-11-28 --json
+flowhcm dashboard helpdesk --breakdown station
+flowhcm dashboard recruitment
+flowhcm dashboard payroll-stats
+
+flowhcm admin employees --name "Areesh"
+flowhcm admin departments
+flowhcm admin holidays --year 2026
+flowhcm admin gazetted-holidays --year 2026
+flowhcm admin logs --type login
+flowhcm admin day-close
 ```
 
 ### 8. Performance, Training, Workplace, Profile & Reports

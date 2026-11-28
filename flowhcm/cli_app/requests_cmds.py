@@ -19,6 +19,7 @@ from flowhcm.expense import (
     submit_expense,
 )
 from flowhcm.formatters import badge_for_status, bold, cyan, dim, format_error_json, format_json, format_table, green, red, yellow
+from flowhcm.ui import render_box_table, render_progress_bar
 from flowhcm.leave import (
     cancel_leave_request,
     download_leave_attachment,
@@ -52,9 +53,24 @@ def handle_leave_balance(args: argparse.Namespace) -> int:
     if not balances:
         print(dim("No leave balance data found."))
         return 0
-    print(bold(f"\n=== Leave Balances ({client.auth.employee_name}) ===\n"))
-    rows = [[b.leave_type_name, f"{b.entitled:.1f}", f"{b.taken:.1f}", f"{b.pending:.1f}", green(f"{b.balance:.1f}") if b.balance > 0 else dim(f"{b.balance:.1f}"), b.quota_id] for b in balances]
-    print(format_table(["Leave Type", "Entitled", "Taken", "Pending", "Remaining Balance", "Quota ID"], rows, ["left", "right", "right", "right", "right", "right"]))
+    rows = [
+        [
+            b.leave_type_name,
+            f"{b.entitled:.1f}",
+            f"{b.taken:.1f}",
+            f"{b.pending:.1f}",
+            green(f"{b.balance:.1f}") if b.balance > 0 else dim(f"{b.balance:.1f}"),
+            render_progress_bar(b.balance, max(1.0, float(b.entitled))),
+            b.quota_id,
+        ]
+        for b in balances
+    ]
+    print(render_box_table(
+        ["Leave Type", "Entitled", "Taken", "Pending", "Balance", "Remaining", "Quota ID"],
+        rows,
+        ["left", "right", "right", "right", "right", "left", "right"],
+        title=f"Leave Balances ({client.auth.employee_name})",
+    ))
     return 0
 
 

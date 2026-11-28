@@ -23,7 +23,7 @@ KNOWN_TOP_COMMANDS = {
     "init", "auth", "today", "inbox", "notify", "attendance", "leave", "expense",
     "ticket", "approvals", "payroll", "overtime", "performance", "training",
     "workplace", "profile", "team", "company", "dashboard", "admin", "user",
-    "report", "mcp", "completion",
+    "report", "ui", "tui", "mcp", "completion",
 }
 
 _GLOBAL_VALUE_FLAGS = {

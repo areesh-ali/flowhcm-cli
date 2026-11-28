@@ -43,6 +43,7 @@ from flowhcm.cli_app.common import (
 )
 from flowhcm.dashboard import get_attendance_dashboard_summary
 from flowhcm.formatters import badge_for_flag, badge_for_status, bold, cyan, dim, format_json, format_table, green, red, yellow
+from flowhcm.ui import render_box_table, render_panel, render_progress_bar, spinner
 from flowhcm.models import (
     DATE_FMT_API,
     ShiftConfig,
@@ -96,7 +97,8 @@ def handle_attendance_status(args: argparse.Namespace) -> int:
     year, month = args.year or now.year, args.month or now.month
     month_name = calendar.month_name[month]
 
-    flags = get_attendance_flags(client, year, month)
+    with spinner(f"Fetching {month_name} {year} attendance...", enabled=None if not args.json else False):
+        flags = get_attendance_flags(client, year, month)
     if args.json:
         print(format_json([f.raw_item for f in flags]))
         return 0
@@ -104,23 +106,29 @@ def handle_attendance_status(args: argparse.Namespace) -> int:
         print(yellow(f"No attendance data found for {month_name} {year}."))
         return 0
 
-    print(bold(f"\n=== Attendance Summary: {month_name} {year} ({client.auth.employee_name}) ===\n"))
     rows = []
     counts: dict[str, int] = {}
     for f in flags:
         counts[f.flag_name] = counts.get(f.flag_name, 0) + 1
         rows.append([f.day_str, f.weekday_str, badge_for_flag(f.flag_name), f.actual_in or "--", f.actual_out or "--", f.worked_hours or "--"])
-    print(format_table(["Date", "Day", "Status", "Actual In", "Actual Out", "Worked Hours"], rows, ["left", "left", "left", "center", "center", "center"]))
+    print(render_box_table(
+        ["Date", "Day", "Status", "Actual In", "Actual Out", "Worked Hours"],
+        rows,
+        ["left", "left", "left", "center", "center", "center"],
+        title=f"Attendance Summary: {month_name} {year} ({client.auth.employee_name})",
+    ))
 
-    print(bold("\nSummary Breakdown:"))
-    for flag_name, count in sorted(counts.items(), key=lambda x: -x[1]):
-        print(f"  {badge_for_flag(flag_name)}: {bold(str(count))} day(s)")
+    total_days = len(flags)
+    breakdown_lines = [
+        f"{badge_for_flag(flag_name):24s}  {render_progress_bar(count, total_days)}  ({count}d)"
+        for flag_name, count in sorted(counts.items(), key=lambda x: -x[1])
+    ]
+    print(render_panel("Summary Breakdown", breakdown_lines, border_color="36"))
 
     absents = get_absent_deductions(client)
     if absents:
-        print(yellow(f"\nCurrently Flagged for Absent Deduction ({len(absents)} days):"))
-        for ab in absents:
-            print(f"  {red('✗')} {ab.get('absentDate')} ({ab.get('status')})")
+        ab_lines = [f"{red('✗')} {ab.get('absentDate')} ({ab.get('status')})" for ab in absents]
+        print(render_panel(f"Flagged for Absent Deduction ({len(absents)})", ab_lines, border_color="31"))
     return 0
 
 

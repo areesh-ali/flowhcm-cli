@@ -24,6 +24,7 @@ from flowhcm.config import (
 from flowhcm.dashboard import get_full_dashboard
 from flowhcm.formatters import badge_for_status, bold, cyan, dim, format_json, format_table, green, red, yellow
 from flowhcm.notifications import get_notifications, mark_notified, mark_notifications_read
+from flowhcm.ui import render_box_table, render_panel, render_progress_bar, render_stat_grid, spinner
 
 
 def handle_auth_status(args: argparse.Namespace) -> int:
@@ -267,9 +268,11 @@ def handle_today(args: argparse.Namespace) -> int:
     import flowhcm.cli as cli_mod
 
     client = resolve_client(args)
-    snap = cli_mod.get_today_snapshot(client, year=getattr(args, "year", None), month=getattr(args, "month", None))
+    oneline = bool(getattr(args, "oneline", False))
+    with spinner("Fetching daily cockpit...", enabled=None if not (args.json or oneline) else False):
+        snap = cli_mod.get_today_snapshot(client, year=getattr(args, "year", None), month=getattr(args, "month", None))
 
-    if getattr(args, "oneline", False):
+    if oneline:
         print(format_today_oneline(snap))
         return 0
     if args.json:
@@ -277,45 +280,60 @@ def handle_today(args: argparse.Namespace) -> int:
         return 0
 
     prof = snap.get("profile", {})
-    print(bold(f"\n=== FlowHCM Daily Cockpit ({snap['date']}) ==="))
-    print(f"Employee:  {green(prof.get('employee_name', '--'))} | {prof.get('designation', '--')} ({prof.get('department', '--')})")
+    print(render_panel(
+        f"FlowHCM Daily Cockpit — {snap['date']}",
+        [
+            f"{bold(prof.get('employee_name', '--'))}  |  {cyan(prof.get('designation', '--'))} ({prof.get('department', '--')})",
+            f"Station: {prof.get('station', '--')}  |  Manager: {prof.get('manager_name', '--')}",
+        ],
+    ))
 
     missing = snap.get("missing_days", [])
     approvals_tot = snap.get("pending_approvals_total", 0)
     unread = snap.get("unread_notifications_count", 0)
     polls = snap.get("open_polls_count", 0)
+    print(render_stat_grid([
+        ("Missing Days", str(len(missing)), "31" if missing else "32"),
+        ("Pending Approvals", str(approvals_tot), "33" if approvals_tot else "32"),
+        ("Unread Alerts", str(unread), "36" if unread else "32"),
+        ("Open Polls", str(polls), "35" if polls else "32"),
+    ]))
 
-    print(
-        f"Summary:   "
-        f"{red(f'{len(missing)} missing day(s)') if missing else green('0 missing days')} | "
-        f"{yellow(f'{approvals_tot} pending approval(s)') if approvals_tot else green('0 pending approvals')} | "
-        f"{cyan(f'{unread} unread alert(s)') if unread else dim('0 unread alerts')}"
-        + (f" | {yellow(f'{polls} open poll(s)')}" if polls else "")
-    )
     if missing:
-        print(yellow(f"\nMissing Attendance ({len(missing)}): ") + ", ".join(missing[:10]))
-        print(dim(f"  Run: flowhcm attendance auto-fill --year {snap['year']} --month {snap['month']} --dry-run"))
+        lines = [
+            f"Dates: {', '.join(missing[:10])}" + (f" (+{len(missing) - 10} more)" if len(missing) > 10 else ""),
+            dim(f"Run: flowhcm attendance auto-fill --year {snap['year']} --month {snap['month']} --dry-run"),
+        ]
+        print(render_panel(f"Missing Attendance ({len(missing)})", lines, border_color="33"))
+
     balances = snap.get("leave_balances", [])
     if balances:
-        print(bold("\nLeave Balances:"))
-        print("  " + " | ".join(f"{b['leave_type']}: {green(str(b['balance']))}" for b in balances[:6]))
+        bal_lines = [
+            f"{b['leave_type']:16s}  {render_progress_bar(b['balance'], max(1.0, float(b.get('entitled') or b['balance'] or 1.0)))}  ({b['balance']} left)"
+            for b in balances[:6]
+        ]
+        print(render_panel("Leave Balances", bal_lines, border_color="32"))
+
     notifs = snap.get("notifications", [])
     if notifs:
-        print(bold("\nRecent Notifications:"))
-        for n in notifs[:5]:
-            badge = yellow("●") if not n["is_read"] else dim("○")
-            print(f"  {badge} [{n['id']}] {bold(n['title'])}: {n['message']}")
+        n_lines = [
+            f"{yellow('●') if not n['is_read'] else dim('○')} [{n['id']}] {bold(n['title'])}: {n['message']}"
+            for n in notifs[:5]
+        ]
+        print(render_panel("Recent Notifications", n_lines, border_color="36"))
+
     cels = snap.get("celebrations", [])
     if cels:
-        print(bold("\nUpcoming Celebrations:"))
-        for c in cels[:5]:
-            print(f"  • {c['employee_name']} — {c['event_type']} ({c['event_date']})")
+        c_lines = [f"• {c['employee_name']} — {c['event_type']} ({c['event_date']})" for c in cels[:5]]
+        print(render_panel("Upcoming Celebrations", c_lines, border_color="35"))
+    print(dim("Tip: Run `flowhcm ui` for the interactive terminal UI."))
     return 0
 
 
 def handle_inbox(args: argparse.Namespace) -> int:
     client = resolve_client(args)
-    inbox = get_unified_inbox(client, include_read_notifications=bool(getattr(args, "all", False)))
+    with spinner("Loading inbox...", enabled=None if not args.json else False):
+        inbox = get_unified_inbox(client, include_read_notifications=bool(getattr(args, "all", False)))
     if args.json:
         print(format_json({
             "total_items": inbox["total_items"],
@@ -327,21 +345,26 @@ def handle_inbox(args: argparse.Namespace) -> int:
         }))
         return 0
     if inbox["total_items"] == 0:
-        print(green("\n✓ Inbox is clear! No pending approvals or unread notifications."))
+        print(render_panel("FlowHCM Actionable Inbox", [green("✓ Inbox is clear! No pending approvals or unread notifications.")], border_color="32"))
         return 0
 
-    print(bold(f"\n=== FlowHCM Actionable Inbox ({inbox['total_items']} items) ==="))
+    print(render_panel(
+        f"FlowHCM Actionable Inbox ({inbox['total_items']} items)",
+        [f"Approvals: {bold(str(inbox['total_approvals']))}  |  Notifications: {bold(str(inbox['total_notifications']))}"],
+    ))
     for kind in ("attendance", "leave", "expense", "ticket", "payroll", "performance", "recruitment"):
         items = inbox["approvals"].get(kind, [])
         if items:
-            print(bold(f"\nPending {kind.capitalize()} Approvals ({len(items)}):"))
-            print(format_table(["ID", "Employee", "Date", "Details"], [[i.request_id, i.employee_name, i.submission_date, i.details] for i in items]))
+            print(render_box_table(
+                ["ID", "Employee", "Date", "Details"],
+                [[i.request_id, i.employee_name, i.submission_date, i.details] for i in items],
+                title=f"Pending {kind.capitalize()} Approvals ({len(items)})",
+            ))
 
     notifs = inbox["notifications"]
     if notifs:
-        print(bold(f"\nNotifications ({len(notifs)}):"))
         rows = [[n.notification_id, n.title, n.message[:60], n.created_on, badge_for_status("Read" if n.is_read else "Unread")] for n in notifs]
-        print(format_table(["ID", "Title", "Message", "Date", "Status"], rows))
+        print(render_box_table(["ID", "Title", "Message", "Date", "Status"], rows, title=f"Notifications ({len(notifs)})"))
     return 0
 
 

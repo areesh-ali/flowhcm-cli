@@ -20,8 +20,9 @@ from flowhcm.dashboard import (
     get_user_profile,
     list_dashboard_panels,
 )
-from flowhcm.formatters import badge_for_status, bold, cyan, dim, format_json, format_table, green, red
+from flowhcm.formatters import badge_for_status, bold, cyan, dim, format_error_json, format_json, format_table, green, red
 from flowhcm.mcp_server import FlowHCMMCPServer
+from flowhcm.ui import render_kv_card, render_panel, run_interactive_ui, spinner
 from flowhcm.performance import (
     get_employee_kpis,
     get_pending_evaluations,
@@ -64,23 +65,28 @@ from flowhcm.workplace import (
 
 def handle_dashboard_overview(args: argparse.Namespace) -> int:
     client = resolve_client(args)
-    dash = get_full_dashboard(client)
+    with spinner("Loading ESS dashboard...", enabled=None if not args.json else False):
+        dash = get_full_dashboard(client)
     if args.json:
         print(format_json(dash))
         return 0
     profile = get_user_profile(client)
-    print(bold("\n=== FlowHCM ESS Portal Dashboard ==="))
-    print(f"Employee:     {green(profile.get('employee_name', '--'))} ({cyan(str(profile.get('employee_id', '')))})")
-    print(f"Designation:  {profile.get('designation', '--')}")
-    print(f"Department:   {profile.get('department', '--')} | Station: {profile.get('station', '--')}")
-    print(f"Manager:      {bold(profile.get('manager_name', '--'))}")
-    print(f"Joining Date: {profile.get('joining_date', '--')}")
-    print(f"Email:        {profile.get('email', '--')} | Mobile: {profile.get('mobile', '--')}")
+    print(render_kv_card(
+        "FlowHCM ESS Portal Dashboard",
+        [
+            ("Employee", f"{green(profile.get('employee_name', '--'))} ({cyan(str(profile.get('employee_id', '')))})"),
+            ("Designation", profile.get("designation", "--")),
+            ("Department", f"{profile.get('department', '--')} | Station: {profile.get('station', '--')}"),
+            ("Manager", bold(profile.get("manager_name", "--"))),
+            ("Joining Date", profile.get("joining_date", "--")),
+            ("Contact", f"{profile.get('email', '--')} | {profile.get('mobile', '--')}"),
+        ],
+    ))
     favs = dash.get("favouriteDashboard", [])
     if favs:
-        print(bold("\nQuick Reports & Links:"))
-        for f in favs:
-            print(f"  • {f.get('description', '')} ({cyan(f.get('name', ''))})")
+        fav_lines = [f"• {f.get('description', '')} ({cyan(f.get('name', ''))})" for f in favs]
+        print(render_panel("Quick Reports & Links", fav_lines, border_color="34"))
+    print(dim("Tip: Run `flowhcm dashboard catalog` for all 57 panels, or `flowhcm ui` for interactive mode."))
     return 0
 
 
@@ -347,7 +353,16 @@ def register_ess_and_dashboards(sub: Any, global_parent: argparse.ArgumentParser
     p_rep_dl.add_argument("--out")
     p_rep_dl.set_defaults(func=lambda a: (lambda w, sz: print_action_result(a.json, {"ok": True, "report": a.name, "format": a.format, "path": str(w), "bytes": sz}, f"Downloaded {a.name} ({a.format}) to {w} ({sz} bytes)", "Download failed"))(*download_report(resolve_client(a), a.name, fmt=a.format, from_date=a.from_date, to_date=a.to_date, out_path=a.out)))
 
-    # MCP & COMPLETION
+    # UI / TUI, MCP & COMPLETION
+    def _handle_ui(args: argparse.Namespace) -> int:
+        if getattr(args, "json", False):
+            print(format_error_json("Interactive UI cannot run with --json. Use subcommands with --json instead.", "interactive_only"), file=sys.stderr)
+            return 1
+        return run_interactive_ui(resolve_client(args))
+
+    sub.add_parser("ui", parents=[global_parent], help="Launch interactive terminal UI dashboard (human-friendly menu mode)").set_defaults(func=_handle_ui)
+    sub.add_parser("tui", parents=[global_parent], help="Alias for `flowhcm ui`").set_defaults(func=_handle_ui)
+
     sub.add_parser("mcp", parents=[global_parent], help="Start zero-dependency stdio MCP server for AI assistants").set_defaults(
         func=lambda a: FlowHCMMCPServer(explicit_env=getattr(a, "env_file", None), profile=getattr(a, "profile", None)).serve_stdio()
     )

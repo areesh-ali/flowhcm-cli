@@ -9,6 +9,9 @@ from flowhcm.approvals import (
     get_pending_approvals,
     get_pending_attendance_approvals,
     get_pending_expense_approvals,
+    get_pending_payroll_approvals,
+    get_pending_performance_approvals,
+    get_pending_recruitment_approvals,
 )
 from flowhcm.attendance import (
     get_last_sync_time,
@@ -56,7 +59,15 @@ def get_today_snapshot(
     notifications = _safe_call(lambda: get_notifications(client, include_all=False), [], warnings, "notifications")
     approvals = _safe_call(
         lambda: get_pending_approvals(client),
-        {"attendance": [], "leave": [], "expense": [], "ticket": []},
+        {
+            "attendance": [],
+            "leave": [],
+            "expense": [],
+            "ticket": [],
+            "payroll": [],
+            "performance": [],
+            "recruitment": [],
+        },
         warnings,
         "approvals",
     )
@@ -138,30 +149,31 @@ def get_unified_inbox(
     warnings: List[str] = []
     approvals = _safe_call(
         lambda: get_pending_approvals(client),
-        {"attendance": [], "leave": [], "expense": [], "ticket": []},
+        {
+            "attendance": [],
+            "leave": [],
+            "expense": [],
+            "ticket": [],
+            "payroll": [],
+            "performance": [],
+            "recruitment": [],
+        },
         warnings,
         "dashboard_approvals",
     )
 
     if include_grid_fallback:
-        if not approvals.get("attendance"):
-            grid_att = _safe_call(
-                lambda: get_pending_attendance_approvals(client, page_size=20),
-                [],
-                warnings,
-                "attendance_grid_approvals",
-            )
-            if grid_att:
-                approvals["attendance"] = grid_att
-        if not approvals.get("expense"):
-            grid_exp = _safe_call(
-                lambda: get_pending_expense_approvals(client, page_size=20),
-                [],
-                warnings,
-                "expense_grid_approvals",
-            )
-            if grid_exp:
-                approvals["expense"] = grid_exp
+        for key, fn in (
+            ("attendance", lambda: get_pending_attendance_approvals(client, page_size=20)),
+            ("expense", lambda: get_pending_expense_approvals(client, page_size=20)),
+            ("payroll", lambda: get_pending_payroll_approvals(client, page_size=20)),
+            ("performance", lambda: get_pending_performance_approvals(client, page_size=20)),
+            ("recruitment", lambda: get_pending_recruitment_approvals(client, page_size=20)),
+        ):
+            if not approvals.get(key):
+                grid_items = _safe_call(fn, [], warnings, f"{key}_grid_approvals")
+                if grid_items:
+                    approvals[key] = grid_items
 
     notifications = _safe_call(
         lambda: get_notifications(client, include_all=include_read_notifications),

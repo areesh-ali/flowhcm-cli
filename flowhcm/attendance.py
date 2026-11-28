@@ -160,7 +160,7 @@ def get_attendance_requests(
                 AttendanceRequestRecord(
                     request_id=row.get("pkAttendanceRequestID", 0),
                     attendance_date=row.get("attendanceDate", ""),
-                    status=row.get("approvalStatus") or row.get("status") or "Pending",
+                    status=row.get("approvalStatus") or row.get("approvalStatusName") or row.get("status") or "Pending",
                     reason=row.get("reason", "") or "--",
                     reason_type=row.get("attendanceReasonType", "") or "",
                     raw_data=row,
@@ -429,3 +429,252 @@ def submit_remote_work(
     success = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
     msg = resp.get("message", "Remote work submitted") if isinstance(resp, dict) else str(resp)
     return success, msg
+
+
+# ---------------------------------------------------------------------------
+# Exemption, Shift, and Remote Work Request Management
+# ---------------------------------------------------------------------------
+
+def get_exemption_dropdowns(client: FlowHCMClient) -> Dict[str, Any]:
+    """Fetch dropdown options for attendance exemption requests."""
+    data = client.get("ExemptionRequest/GetExemptionRequestDropDownData")
+    return data if isinstance(data, dict) else {}
+
+
+def list_exemption_requests(
+    client: FlowHCMClient,
+    page: int = 1,
+    page_size: int = 30,
+    exemption_date: str = "",
+    approval_status_id: int = 0,
+) -> List[Dict[str, Any]]:
+    """List submitted attendance exemption requests via ExemptionRequest/FillGrid."""
+    query = {
+        "pageIndex": page,
+        "pageSize": page_size,
+        "fkEmployeeIds": str(client.auth.employee_id),
+        "flageTypeId": 0,
+        "requestId": 1,
+        "employeeName": "",
+        "employeeCode": "",
+        "exemptionDate": exemption_date,
+        "approvalStatusId": approval_status_id,
+        "exemptionreasontypeid": 0,
+        "flagmark": 0,
+    }
+    data = client.post("ExemptionRequest/FillGrid", json_data=query)
+    if isinstance(data, dict):
+        rows = data.get("exemptionRequest") or []
+        if rows and isinstance(rows[0], dict) and "Table" in rows[0]:
+            return [r for r in rows[0]["Table"] if isinstance(r, dict)]
+        return [r for r in rows if isinstance(r, dict)]
+    return []
+
+
+def submit_exemption_request(
+    client: FlowHCMClient,
+    exemption_date: date | str,
+    reason: str,
+    flag_id: int = 0,
+    reason_type_id: int = 0,
+    dry_run: bool = False,
+) -> Tuple[bool, str, Optional[int]]:
+    """Submit an attendance exemption request via ExemptionRequest/InsertExemption."""
+    dt = parse_date(exemption_date)
+    payload = {
+        "fkAttendanceFlagId": int(flag_id),
+        "exemptionDate": dt.strftime(DATE_FMT_API),
+        "fkEmployeeId": int(client.auth.employee_id),
+        "reason": reason,
+        "fkExemptionReasonTypeId": int(reason_type_id),
+    }
+    if dry_run:
+        return True, f"DRY-RUN: Would submit exemption request for {payload['exemptionDate']}", None
+
+    status, resp = client.request(
+        "ExemptionRequest/InsertExemption",
+        method="POST",
+        params={"employeeName": client.auth.employee_name},
+        json_data=payload,
+    )
+    ok = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
+    infos = resp.get("informations", [{}]) if isinstance(resp, dict) else [{}]
+    info0 = infos[0] if infos and isinstance(infos[0], dict) else {}
+    msg = info0.get("message") or (resp.get("message") if isinstance(resp, dict) else str(resp))
+    rid = info0.get("exemptionRequestID") or info0.get("pkExemptionRequestID")
+    return ok, str(msg), int(rid) if rid is not None else None
+
+
+def cancel_exemption_request(
+    client: FlowHCMClient,
+    request_id: int,
+    comments: str = "Cancelled by user",
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Cancel an exemption request via ExemptionRequest/CancelExemeptRequest."""
+    if dry_run:
+        return True, f"DRY-RUN: Would cancel exemption request #{request_id}"
+    status, resp = client.request(
+        "ExemptionRequest/CancelExemeptRequest",
+        method="POST",
+        params={
+            "pkExemptionRequestID": int(request_id),
+            "fkEmployeeId": int(client.auth.employee_id),
+            "employeeName": client.auth.employee_name,
+            "comments": comments,
+            "routeTypeName": "Exemption",
+        },
+        raw_data=b"",
+    )
+    ok = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
+    msg = resp.get("message", str(resp)) if isinstance(resp, dict) else str(resp)
+    return ok, msg
+
+
+def get_exemption_approval_route(client: FlowHCMClient, request_id: int) -> List[Dict[str, Any]]:
+    """Retrieve approval route for an exemption request."""
+    status, resp = client.request(
+        "ExemptionRequest/ExemptionRequestRouteData",
+        method="POST",
+        params={"exemptionRequestID": int(request_id)},
+        raw_data=b"",
+    )
+    if status == 200 and isinstance(resp, dict):
+        return resp.get("leaveApprovalRoute") or []
+    return []
+
+
+def list_shift_requests(
+    client: FlowHCMClient,
+    page: int = 1,
+    page_size: int = 30,
+    request_date: str = "",
+    approval_status_id: int = 0,
+) -> List[Dict[str, Any]]:
+    """List submitted shift change requests via ShiftRequest/FillGrid."""
+    query = {
+        "pageIndex": page,
+        "pageSize": page_size,
+        "fkEmployeeIds": str(client.auth.employee_id),
+        "empCode": "",
+        "approvalStatusId": approval_status_id,
+        "reqfilterDate": request_date,
+        "employeeName": "",
+        "requestId": 1,
+        "flagmark": 0,
+    }
+    data = client.post("ShiftRequest/FillGrid", json_data=query)
+    if isinstance(data, dict):
+        rows = data.get("shiftRequest") or []
+        if rows and isinstance(rows[0], dict) and "Table" in rows[0]:
+            return [r for r in rows[0]["Table"] if isinstance(r, dict)]
+        return [r for r in rows if isinstance(r, dict)]
+    return []
+
+
+def get_current_shift(client: FlowHCMClient, employee_id: Optional[int] = None) -> Dict[str, Any]:
+    """Fetch current shift assignment via ShiftRequest/GetEmployeeCurrentShift."""
+    emp_id = int(employee_id or client.auth.employee_id or 0)
+    data = client.get("ShiftRequest/GetEmployeeCurrentShift", params={"employeeID": emp_id})
+    return data if isinstance(data, dict) else {"raw": data}
+
+
+def cancel_shift_request(
+    client: FlowHCMClient,
+    request_id: int,
+    comments: str = "Cancelled by user",
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Cancel a shift change request via ShiftRequest/CancelShiftRequest."""
+    if dry_run:
+        return True, f"DRY-RUN: Would cancel shift request #{request_id}"
+    status, resp = client.request(
+        "ShiftRequest/CancelShiftRequest",
+        method="POST",
+        params={
+            "pkemployeeShiftRequestID": int(request_id),
+            "employeeID": int(client.auth.employee_id),
+            "employeeName": client.auth.employee_name,
+            "comments": comments,
+            "routeTypeName": "Shift Request",
+            "attendanceRouteTypeId": 5,
+        },
+        raw_data=b"",
+    )
+    ok = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
+    msg = resp.get("message", str(resp)) if isinstance(resp, dict) else str(resp)
+    return ok, msg
+
+
+def get_shift_approval_route(client: FlowHCMClient, request_id: int) -> List[Dict[str, Any]]:
+    """Retrieve approval route for a shift request."""
+    data = client.get("ShiftRequest/ShiftApprovalRouteData", params={"pkEmpShiftRequestID": int(request_id)})
+    if isinstance(data, dict):
+        return data.get("leaveApprovalRoute") or []
+    return []
+
+
+def list_remote_work_requests(
+    client: FlowHCMClient,
+    page: int = 1,
+    page_size: int = 30,
+    attendance_date: str = "",
+    approval_status_id: int = 0,
+) -> List[Dict[str, Any]]:
+    """List submitted remote work requests via RemoteWorkRequest/FillGrid."""
+    query = {
+        "pageIndex": page,
+        "pageSize": page_size,
+        "fkEmployeeId": str(client.auth.employee_id),
+        "empCode": "",
+        "approvalStatusId": approval_status_id,
+        "attendanceDate": attendance_date,
+        "employeeName": "",
+        "requestId": 1,
+        "flagmark": 0,
+    }
+    data = client.post("RemoteWorkRequest/FillGrid", json_data=query)
+    if isinstance(data, dict):
+        rows = data.get("remoteWorkRequest") or []
+        if rows and isinstance(rows[0], dict) and "Table" in rows[0]:
+            return [r for r in rows[0]["Table"] if isinstance(r, dict)]
+        return [r for r in rows if isinstance(r, dict)]
+    return []
+
+
+def cancel_remote_work_request(
+    client: FlowHCMClient,
+    request_id: int,
+    comments: str = "Cancelled by user",
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Cancel a remote work request via RemoteWorkRequest/CancelRemoteWorkRequest."""
+    if dry_run:
+        return True, f"DRY-RUN: Would cancel remote work request #{request_id}"
+    status, resp = client.request(
+        "RemoteWorkRequest/CancelRemoteWorkRequest",
+        method="POST",
+        params={
+            "pkRemoteWorkMasterID": int(request_id),
+            "employeeID": int(client.auth.employee_id),
+            "employeeName": client.auth.employee_name,
+            "comments": comments,
+        },
+        raw_data=b"",
+    )
+    ok = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
+    msg = resp.get("message", str(resp)) if isinstance(resp, dict) else str(resp)
+    return ok, msg
+
+
+def get_remote_work_approval_route(client: FlowHCMClient, request_id: int) -> List[Dict[str, Any]]:
+    """Retrieve approval route for a remote work request."""
+    status, resp = client.request(
+        "RemoteWorkRequest/RemoteWorkApprovalRouteData",
+        method="POST",
+        params={"remoteWorkMasterId": int(request_id)},
+        raw_data=b"",
+    )
+    if status == 200 and isinstance(resp, dict):
+        return resp.get("leaveApprovalRoute") or []
+    return []

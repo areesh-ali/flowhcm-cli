@@ -15,10 +15,16 @@ from flowhcm.approvals import (
     get_pending_approvals,
     get_pending_attendance_approvals,
     get_pending_expense_approvals,
+    get_pending_payroll_approvals,
+    get_pending_performance_approvals,
+    get_pending_recruitment_approvals,
     process_attendance_approval,
     process_employee_approval,
     process_expense_approval,
     process_leave_approval,
+    process_payroll_approval,
+    process_performance_approval,
+    process_recruitment_approval,
     process_training_approval,
 )
 from flowhcm.attendance import (
@@ -166,10 +172,13 @@ from flowhcm.workplace import (
     vote_poll,
 )
 
+from flowhcm.cli_extended import register_extended_cli
+
 KNOWN_TOP_COMMANDS = {
     "init", "auth", "today", "inbox", "notify", "attendance", "leave", "expense",
-    "ticket", "approvals", "payroll", "performance", "training", "workplace",
-    "profile", "team", "company", "dashboard", "user", "report", "mcp", "completion",
+    "ticket", "approvals", "payroll", "overtime", "performance", "training",
+    "workplace", "profile", "team", "company", "dashboard", "admin", "user",
+    "report", "mcp", "completion",
 }
 
 _GLOBAL_VALUE_FLAGS = {
@@ -1491,6 +1500,9 @@ def handle_approvals_list(args: argparse.Namespace) -> int:
     if source == "grid":
         approvals["attendance"] = get_pending_attendance_approvals(client)
         approvals["expense"] = get_pending_expense_approvals(client)
+        approvals["payroll"] = get_pending_payroll_approvals(client)
+        approvals["performance"] = get_pending_performance_approvals(client)
+        approvals["recruitment"] = get_pending_recruitment_approvals(client)
 
     if args.json:
         print(format_json({k: [i.raw_data for i in v] for k, v in approvals.items()}))
@@ -1502,7 +1514,15 @@ def handle_approvals_list(args: argparse.Namespace) -> int:
         return 0
 
     print(bold(f"\n=== Pending Approvals ({total} items awaiting action) ==="))
-    for key, label in (("attendance", "Attendance"), ("leave", "Leave"), ("expense", "Expense"), ("ticket", "Ticket")):
+    for key, label in (
+        ("attendance", "Attendance"),
+        ("leave", "Leave"),
+        ("expense", "Expense"),
+        ("ticket", "Ticket"),
+        ("payroll", "Payroll"),
+        ("performance", "Performance"),
+        ("recruitment", "Recruitment"),
+    ):
         items = approvals.get(key, [])
         if items:
             print(bold(f"\n{label} Requests ({len(items)}):"))
@@ -1522,6 +1542,12 @@ def _dispatch_approval(client: FlowHCMClient, req_type: str, req_id: int, action
         return process_expense_approval(client, req_id, action=action, comments=comments, dry_run=dry_run)
     if rt == "training":
         return process_training_approval(client, req_id, action=action, comments=comments, dry_run=dry_run)
+    if rt == "payroll":
+        return process_payroll_approval(client, req_id, action=action, comments=comments, dry_run=dry_run)
+    if rt == "performance":
+        return process_performance_approval(client, req_id, action=action, comments=comments, dry_run=dry_run)
+    if rt == "recruitment":
+        return process_recruitment_approval(client, req_id, action=action, comments=comments, dry_run=dry_run)
     return process_employee_approval(client, req_id, action=action, comments=comments, dry_run=dry_run)
 
 
@@ -1551,6 +1577,12 @@ def handle_approvals_approve_all(args: argparse.Namespace) -> int:
         items = get_pending_attendance_approvals(client)
     elif not items and req_type == "expense":
         items = get_pending_expense_approvals(client)
+    elif not items and req_type == "payroll":
+        items = get_pending_payroll_approvals(client)
+    elif not items and req_type == "performance":
+        items = get_pending_performance_approvals(client)
+    elif not items and req_type == "recruitment":
+        items = get_pending_recruitment_approvals(client)
 
     if not items:
         if args.json:
@@ -2540,13 +2572,13 @@ def build_cli_parser() -> argparse.ArgumentParser:
     for act_name, act_val in (("approve", "Approved"), ("reject", "Rejected")):
         p_ap = add_leaf(sub_app, act_name, f"{act_name.capitalize()} a pending request")
         p_ap.add_argument("request_id", type=int, help="Request ID")
-        p_ap.add_argument("--type", choices=["leave", "attendance", "expense", "training", "employee"], default="leave", help="Request domain")
+        p_ap.add_argument("--type", choices=["leave", "attendance", "expense", "training", "employee", "payroll", "performance", "recruitment"], default="leave", help="Request domain")
         p_ap.add_argument("--comments", default=f"{act_val} via FlowHCM CLI", help="Decision comments")
         p_ap.add_argument("--dry-run", action="store_true", help="Preview without submitting")
         p_ap.set_defaults(func=lambda a, _act=act_val: handle_approvals_decide(a, _act))
 
     p_app_all = add_leaf(sub_app, "approve-all", "Batch approve all pending requests of a given type")
-    p_app_all.add_argument("--type", choices=["leave", "attendance", "expense"], required=True, help="Request type to batch approve")
+    p_app_all.add_argument("--type", choices=["leave", "attendance", "expense", "payroll", "performance", "recruitment"], required=True, help="Request type to batch approve")
     p_app_all.add_argument("--comments", default="Batch approved via FlowHCM CLI", help="Approval comments")
     p_app_all.add_argument("--dry-run", action="store_true", help="Preview without submitting")
     p_app_all.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompt")
@@ -2755,7 +2787,22 @@ def build_cli_parser() -> argparse.ArgumentParser:
     p_rep_dl.add_argument("--out", help="Output path or directory")
     p_rep_dl.set_defaults(func=handle_report_download)
 
-    # 15. MCP & COMPLETION
+    # 15. EXTENDED DOMAINS (Overtime, Payroll Requests, Attendance Sub-domains, Dashboards, Admin)
+    register_extended_cli(
+        sub=sub,
+        global_parent=global_parent,
+        add_group=add_group,
+        add_leaf=add_leaf,
+        sub_att=sub_att,
+        sub_pay=sub_pay,
+        p_dash=p_dash,
+        get_client=get_client,
+        print_action_result=_print_action_result,
+        print_approval_route=_print_approval_route,
+        handle_dashboard_overview=handle_dashboard,
+    )
+
+    # 16. MCP & COMPLETION
     p_mcp = sub.add_parser("mcp", parents=[global_parent], help="Start zero-dependency stdio MCP server for AI assistants")
     p_mcp.set_defaults(func=handle_mcp)
 

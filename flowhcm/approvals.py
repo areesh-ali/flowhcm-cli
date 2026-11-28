@@ -79,7 +79,133 @@ def get_pending_approvals(client: FlowHCMClient) -> Dict[str, List[PendingApprov
             )
         )
 
+    results["payroll"] = []
+    results["performance"] = []
+    results["recruitment"] = []
     return results
+
+
+def get_pending_payroll_approvals(
+    client: FlowHCMClient,
+    page: int = 1,
+    page_size: int = 20,
+    route_type_id: int = 0,
+) -> List[PendingApprovalItem]:
+    """Query pending payroll approvals (Overtime, Advance Salary, Loan) from PayrollApprovals/FillGrid."""
+    query = {
+        "payrollRouteTypeID": route_type_id,
+        "approvalStatusID": 1,
+        "employeeName": "",
+        "empCode": "",
+        "employeeid": "0",
+        "flagMark": 0,
+        "pageIndex": page,
+        "pageSize": page_size,
+    }
+    data = client.post("PayrollApprovals/FillGrid", json_data=query)
+    items: List[PendingApprovalItem] = []
+    if isinstance(data, dict):
+        rows = data.get("payrollApproval") or data.get("payrollApprovals") or []
+        if rows and isinstance(rows[0], dict) and "Table" in rows[0]:
+            rows = rows[0]["Table"]
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            items.append(
+                PendingApprovalItem(
+                    request_id=int(r.get("payrollRequestID") or r.get("pkPayrollRequestID") or r.get("requestID") or 0),
+                    request_type="Payroll",
+                    employee_name=r.get("employeeName", "--"),
+                    submission_date=r.get("requestDate") or r.get("createdOn") or "--",
+                    details=f"{r.get('payrollRouteTypeName', 'Payroll')}: {r.get('title') or r.get('description') or '--'}",
+                    approval_status_id=int(r.get("approvalStatusID") or r.get("fkApprovalStatusID") or 0),
+                    route_type_id=int(r.get("payrollRouteTypeId") or r.get("fkPayrollRouteTypeId") or route_type_id or 3),
+                    raw_data=r,
+                )
+            )
+    return items
+
+
+def get_pending_performance_approvals(
+    client: FlowHCMClient,
+    page: int = 1,
+    page_size: int = 20,
+) -> List[PendingApprovalItem]:
+    """Query pending performance approvals from PerformanceApproval/FillGrid."""
+    query = {
+        "pageIndex": page,
+        "pageSize": page_size,
+        "employeeName": "",
+        "empCode": "",
+        "employeeID": 0,
+        "stationID": 0,
+        "performanceSetupId": 0,
+        "reviewCategoryId": 0,
+        "reviewTitleId": 0,
+        "approvalStatusId": 1,
+        "routeTypeID": 0,
+        "approvalType": 0,
+        "flagmark": 0,
+    }
+    data = client.post("PerformanceApproval/FillGrid", json_data=query)
+    items: List[PendingApprovalItem] = []
+    if isinstance(data, dict):
+        rows = data.get("performanceApproval") or data.get("performanceApprovals") or []
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            items.append(
+                PendingApprovalItem(
+                    request_id=int(r.get("pkPerformanceReviewID") or r.get("requestID") or 0),
+                    request_type="Performance",
+                    employee_name=r.get("employeeName", "--"),
+                    submission_date=r.get("submissionDate") or r.get("createdOn") or "--",
+                    details=r.get("reviewTitle") or r.get("title") or "--",
+                    approval_status_id=int(r.get("approvalStatusID") or 0),
+                    route_type_id=int(r.get("routeTypeID") or r.get("fkRouteTypeID") or 1),
+                    raw_data=r,
+                )
+            )
+    return items
+
+
+def get_pending_recruitment_approvals(
+    client: FlowHCMClient,
+    page: int = 1,
+    page_size: int = 20,
+) -> List[PendingApprovalItem]:
+    """Query pending recruitment approvals from RecruitmentApprovals/FillGrid."""
+    query = {
+        "pageIndex": page,
+        "pageSize": page_size,
+        "fkEmployeeIds": "",
+        "employeeName": "",
+        "employeeCode": "",
+        "recruitmentRouteTypeId": 0,
+        "approvalType": 0,
+        "approvalstatusID": 1,
+        "flagmark": 0,
+    }
+    data = client.post("RecruitmentApprovals/FillGrid", json_data=query)
+    items: List[PendingApprovalItem] = []
+    if isinstance(data, dict):
+        rows = data.get("recruitmentApproval") or data.get("recruitmentApprovals") or []
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            items.append(
+                PendingApprovalItem(
+                    request_id=int(r.get("pkRecruitmentRequestID") or r.get("recruitmentRequestID") or r.get("requestID") or 0),
+                    request_type="Recruitment",
+                    employee_name=r.get("employeeName", "--"),
+                    submission_date=r.get("createdOn") or "--",
+                    details=r.get("jobTitle") or r.get("title") or "--",
+                    approval_status_id=int(r.get("approvalStatusID") or 0),
+                    route_type_id=int(r.get("recruitmentRouteTypeId") or 1),
+                    raw_data=r,
+                )
+            )
+    return items
 
 
 def get_pending_attendance_approvals(
@@ -311,4 +437,92 @@ def process_employee_approval(
     )
     success = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
     msg = resp.get("message", f"Request {action.lower()} successfully") if isinstance(resp, dict) else str(resp)
+    return success, msg
+
+
+def process_payroll_approval(
+    client: FlowHCMClient,
+    request_id: int,
+    action: str = "Approved",
+    comments: str = "Processed via FlowHCM CLI",
+    route_type_id: int = 3,
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Approve or reject a pending payroll request (3=Overtime, 1=AdvanceSalary, 2=Loan)."""
+    if dry_run:
+        return True, f"DRY-RUN: Would mark payroll request #{request_id} (route={route_type_id}) as {action}"
+    params = {
+        "multiAppRejRequestID": request_id,
+        "employeeID": client.auth.employee_id,
+        "action": action,
+        "payrollRouteTypeId": route_type_id,
+        "comments": comments,
+    }
+    status, resp = client.request(
+        "PayrollApprovals/ApproveRejectMultiplePayrollRequests",
+        method="POST",
+        params=params,
+        raw_data=b"",
+    )
+    success = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
+    msg = resp.get("message", f"Payroll request {action.lower()} successfully") if isinstance(resp, dict) else str(resp)
+    return success, msg
+
+
+def process_performance_approval(
+    client: FlowHCMClient,
+    request_id: int,
+    action: str = "Approved",
+    comments: str = "Processed via FlowHCM CLI",
+    route_type_id: int = 1,
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Approve or reject a pending performance evaluation request."""
+    if dry_run:
+        return True, f"DRY-RUN: Would mark performance request #{request_id} as {action}"
+    params = {
+        "RequestID": request_id,
+        "action": action,
+        "routeTypeID": route_type_id,
+        "comments": comments,
+    }
+    status, resp = client.request(
+        "PerformanceApproval/ApprovedRejectLeave",
+        method="POST",
+        params=params,
+        raw_data=b"",
+    )
+    success = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
+    msg = resp.get("message", f"Performance request {action.lower()} successfully") if isinstance(resp, dict) else str(resp)
+    return success, msg
+
+
+def process_recruitment_approval(
+    client: FlowHCMClient,
+    request_id: int,
+    action: str = "Approved",
+    comments: str = "Processed via FlowHCM CLI",
+    route_type_id: int = 1,
+    route_type_name: str = "Job Request",
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Approve or reject a pending recruitment request."""
+    if dry_run:
+        return True, f"DRY-RUN: Would mark recruitment request #{request_id} as {action}"
+    approval_status_id = 2 if action.lower().startswith("approv") else 3
+    params = {
+        "recruitmentRequestID": request_id,
+        "approvalStatusID": approval_status_id,
+        "routeTypeId": route_type_id,
+        "routeTypeName": route_type_name,
+        "comments": comments,
+    }
+    status, resp = client.request(
+        "RecruitmentApprovals/ApproveRejectRecruitmentMultiple",
+        method="POST",
+        params=params,
+        raw_data=b"",
+    )
+    success = status == 200 and isinstance(resp, dict) and resp.get("code") in (200, None)
+    msg = resp.get("message", f"Recruitment request {action.lower()} successfully") if isinstance(resp, dict) else str(resp)
     return success, msg

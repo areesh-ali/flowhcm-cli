@@ -8,6 +8,11 @@ This document catalogs all discovered endpoints across FlowHCM REST services, th
 ## Table of Contents
 - [Attendance Requests](#attendance-requests) (12 endpoints)
 - [Attendance Analysis & Clock Punch](#attendance-analysis-and-clock-punch) (6 endpoints)
+- [Attendance Exemptions](#attendance-exemptions) (9 endpoints)
+- [Shift Requests](#shift-requests) (14 endpoints)
+- [Remote Work Requests](#remote-work-requests) (10 endpoints)
+- [Attendance Amendments & Close](#attendance-amendments-and-close) (16 endpoints)
+- [Attendance Close](#attendance-close) (10 endpoints)
 - [Attendance Reports](#attendance-reports) (81 endpoints)
 - [Leave Requests](#leave-requests) (17 endpoints)
 - [Leave Reports](#leave-reports) (20 endpoints)
@@ -19,20 +24,33 @@ This document catalogs all discovered endpoints across FlowHCM REST services, th
 - [Training Requests](#training-requests) (13 endpoints)
 - [Training Reports](#training-reports) (6 endpoints)
 - [Training Approvals](#training-approvals) (8 endpoints)
+- [Overtime Requests](#overtime-requests) (14 endpoints)
+- [Advance Salary Requests](#advance-salary-requests) (12 endpoints)
+- [Loan Requests](#loan-requests) (9 endpoints)
+- [Loan Adjustments](#loan-adjustments) (9 endpoints)
+- [Payroll Approvals](#payroll-approvals) (11 endpoints)
 - [Payroll Reports & Payslips](#payroll-reports-and-payslips) (100 endpoints)
 - [Payroll Setup](#payroll-setup) (41 endpoints)
 - [Performance Evaluation](#performance-evaluation) (22 endpoints)
+- [Performance Approvals](#performance-approvals) (8 endpoints)
 - [Performance Reports](#performance-reports) (20 endpoints)
 - [Performance Setup](#performance-setup) (38 endpoints)
+- [Recruitment Approvals](#recruitment-approvals) (6 endpoints)
 - [Recruitment Reports](#recruitment-reports) (16 endpoints)
 - [Employee Management](#employee-management) (67 endpoints)
 - [Employee Approvals](#employee-approvals) (14 endpoints)
+- [Organization Holidays](#organization-holidays) (4 endpoints)
+- [Organization Gazetted Holidays](#organization-gazetted-holidays) (6 endpoints)
+- [Organization Departments](#organization-departments) (7 endpoints)
+- [Organization Closing](#organization-closing) (5 endpoints)
+- [Organization Month Close](#organization-month-close) (4 endpoints)
+- [System Logs](#system-logs) (5 endpoints)
 - [Dashboard & ESS](#dashboard-and-ess) (79 endpoints)
 - [Notifications & Alerts](#notifications-and-alerts) (6 endpoints)
 - [Auth & Account](#auth-and-account) (10 endpoints)
 - [Common & Shared](#common-and-shared) (18 endpoints)
 
-**Total Endpoints Discovered**: 657
+**Total Endpoints Discovered**: 816
 
 ## Attendance Requests
 Endpoints count: **12**
@@ -63,6 +81,95 @@ Endpoints count: **6**
 | `GET` | `/attendanceAnalysis/ValidateManualattendance` | `validateAttendanceAnalysis` | Core service endpoint |
 | `POST` | `/attendanceRequest/InsertAttendanceRequest` | `insertRequest` | Create / Submit new record |
 | `POST` | `/attendanceRequest/SendEmail` | `sendEmail` | Trigger automated notification email |
+
+## Attendance Exemptions
+Endpoints count: **9**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/ExemptionRequest/CancelExemeptRequest` | `cancelExemptionRequest` | Cancel or delete existing record |
+| `POST` | `/ExemptionRequest/ExemptionRequestRouteData` | `getExemptionRequestRouteData` | Approval hierarchy and workflow route |
+| `POST` | `/ExemptionRequest/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `GET` | `/ExemptionRequest/GetExemptionData` | `GetExemptionData` | Core service endpoint |
+| `GET` | `/ExemptionRequest/GetExemptionRequestDetail` | `getExemptionRequestDetail` | Core service endpoint |
+| `GET` | `/ExemptionRequest/GetExemptionRequestDropDownData` | `GetExemptionRequestDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/ExemptionRequest/InsertExemption` | `addExemption` | Create / Submit new record |
+| `POST` | `/ExemptionRequest/SendEmail` | `sendEmail` | Trigger automated notification email |
+| `POST` | `/attendanceRequest/CancelAttendanceRequestMultiple` | `cancelAttendanceRequestMultiple` | Cancel or delete existing record |
+
+## Shift Requests
+Endpoints count: **14**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `GET` | `/Common/GetEmployeeAttendanceDropDownData` | `getEmployeeAttendanceDetailDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/ShiftRequest/CancelShiftRequest` | `cancelShiftRequest` | Cancel or delete existing record |
+| `GET` | `/ShiftRequest/DownloadIrregularShiftTemplate` | `downloadIrregularShiftTemplate` | Download report or template file |
+| `POST` | `/ShiftRequest/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `GET` | `/ShiftRequest/GetEmployeeCurrentShift` | `getEmpCurrentShiftData` | Core service endpoint |
+| `POST` | `/ShiftRequest/GetEmployeeCurrentShiftMulti` | `getEmpCurrentShiftDataMulti` | Core service endpoint |
+| `GET` | `/ShiftRequest/GetEmployeeShifts` | `getEmployeeShifts` | Core service endpoint |
+| `POST` | `/ShiftRequest/InsertEmployeeShiftRequest` | `insertEmployeeShiftRequest` | Create / Submit new record |
+| `POST` | `/ShiftRequest/InsertMultipleEmployeeShiftRequest` | `insertMultipleEmployeeShiftRequest` | Create / Submit new record |
+| `POST` | `/ShiftRequest/InsertMultipleEmployeeShiftRequests` | `saveExcelSheetData` | Create / Submit new record |
+| `POST` | `/ShiftRequest/SaveIrregularShiftFromExcelSheet` | `saveExcelSheetData` | Create / Submit new record |
+| `POST` | `/ShiftRequest/SendEmail` | `sendEmail` | Trigger automated notification email |
+| `GET` | `/ShiftRequest/ShiftApprovalRouteData` | `getShiftApprovalRouteData` | Approval hierarchy and workflow route |
+| `POST` | `/attendanceRequest/SendExcelEmail` | `sendMultiEmail` | Trigger automated notification email |
+
+## Remote Work Requests
+Endpoints count: **10**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/RemoteWorkRequest/CancelRemoteWorkRequest` | `cancelRemoteWorkRequest` | Cancel or delete existing record |
+| `GET` | `/RemoteWorkRequest/DownloadAttachment` | `downloadAttachment` | Download report or template file |
+| `POST` | `/RemoteWorkRequest/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `GET` | `/RemoteWorkRequest/GetRemoteWorkDetailData` | `GetRemoteWorkRequestDetailData` | Core service endpoint |
+| `POST` | `/RemoteWorkRequest/InsertRemoteWorkRequest` | `insertRequest` | Create / Submit new record |
+| `POST` | `/RemoteWorkRequest/RemoteWorkApprovalRouteData` | `getRemoteWorkApprovalRouteData` | Approval hierarchy and workflow route |
+| `POST` | `/RemoteWorkRequest/SendEmail` | `sendEmail` | Trigger automated notification email |
+| `GET` | `/attendanceReport/DownloadAttendanceReport` | `downloadAttendanceReport` | Download report or template file |
+| `POST` | `/attendanceRequest/SaveEmployeeAttendanceRequestFromExcelSheet` | `saveExcelSheetData` | Create / Submit new record |
+| `POST` | `/attendanceRequest/SendExcelEmail` | `sendExcelEmail` | Trigger automated notification email |
+
+## Attendance Amendments & Close
+Endpoints count: **16**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/AmmendAttendance/AddAttendanceRepost` | `addAttendanceRepost` | Create / Submit new record |
+| `POST` | `/AmmendAttendance/AddPenalty` | `addPenalty` | Create / Submit new record |
+| `POST` | `/AmmendAttendance/DeleteRemoteWork` | `deleteRemoteWork` | Cancel or delete existing record |
+| `GET` | `/AmmendAttendance/DownloadAttendanceRegisterTemplate` | `downloadAttendanceRegisterTemplate` | Download report or template file |
+| `POST` | `/AmmendAttendance/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `GET` | `/AmmendAttendance/GetAttendanceRepostHistory` | `fillGridRepostHistory` | Core service endpoint |
+| `GET` | `/AmmendAttendance/GetBreakTimeForAmmendAttendance` | `getBreakTimeForAmmendAttendance` | Core service endpoint |
+| `GET` | `/AmmendAttendance/GetLogsForAmmendAttendance` | `getLogsForAmmendAttendance` | Core service endpoint |
+| `GET` | `/AmmendAttendance/GetPenaltyRepostHistory` | `fillGridViewPenaltyHistory` | Core service endpoint |
+| `GET` | `/AmmendAttendance/GetRemoteWorkForAmmendAttendance` | `getRemoteWorkForAmmendAttendance` | Core service endpoint |
+| `POST` | `/AmmendAttendance/InsertBreakDetail` | `addBreakData` | Create / Submit new record |
+| `POST` | `/AmmendAttendance/ResetAttendance` | `resetAttendance` | Core service endpoint |
+| `POST` | `/AmmendAttendance/SaveAmmendAttendanceRegisterFromExcelSheet` | `saveExcelSheetData` | Create / Submit new record |
+| `POST` | `/AmmendAttendance/Update` | `updateAttendance` | Core service endpoint |
+| `POST` | `/AmmendAttendance/updateManualLogData` | `updateLogData` | Core service endpoint |
+| `POST` | `/AmmendAttendance/updateRemoteWorkData` | `updateRemoteWorkData` | Core service endpoint |
+
+## Attendance Close
+Endpoints count: **10**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/AttendanceClose/AttendanceCloseApprovalRouteData` | `getAttendanceCloseApprovalRouteData` | Approval hierarchy and workflow route |
+| `POST` | `/AttendanceClose/DeleteAttendanceCloseRequest` | `cancelAttendanceCloseRequest` | Cancel or delete existing record |
+| `POST` | `/AttendanceClose/DownloadAttendanceCloseExcel` | `downloadAttendanceCloseExcel` | Download report or template file |
+| `POST` | `/AttendanceClose/DownloadAttendanceClosePdf` | `downloadAttendanceClosePdf` | Download report or template file |
+| `POST` | `/AttendanceClose/DownloadExcelAttendanceClose` | `downloadExcel` | Download report or template file |
+| `POST` | `/AttendanceClose/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `POST` | `/AttendanceClose/GetAttendanceCloseData` | `getEmpAttendanceCloseDataMulti` | Core service endpoint |
+| `GET` | `/AttendanceClose/GetMonthDropDownData` | `getAttendanceCloseDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/AttendanceClose/InsertAttendanceCloseRequest` | `insertAttendanceCloseRequest` | Create / Submit new record |
+| `POST` | `/attendanceRequest/SendExcelEmail` | `sendMultiEmail` | Trigger automated notification email |
 
 ## Attendance Reports
 Endpoints count: **81**
@@ -338,6 +445,91 @@ Endpoints count: **8**
 | `POST` | `/TrainingApproval/TrainingRequestDataForSchedule` | `trainingRequestDataForSchedule` | Core service endpoint |
 | `POST` | `/TrainingApproval/UpdateTraineesFromSchedulePopup` | `updateTraineesFromSchedulePopup` | Core service endpoint |
 
+## Overtime Requests
+Endpoints count: **14**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/IndiviualDeduction/SendExcelEmail` | `sendExcelEmail` | Trigger automated notification email |
+| `GET` | `/OvertimeRequest/GetMultiOvertimeReasontypeDropDownData ` | `getovertimeRequestReasonTypeDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/PayrollApprovals/CancelPayrollRequestMultiple` | `cancelPayrollRequestMultiple` | Cancel or delete existing record |
+| `POST` | `/PayrollApprovals/PayrollApprovalRouteData` | `getOvertrimeRouteData` | Approval hierarchy and workflow route |
+| `GET` | `/overtimeRequest/DownloadOvertimeRequestTemplate` | `downloadOvertimeRequestTemplate` | Download report or template file |
+| `POST` | `/overtimeRequest/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `POST` | `/overtimeRequest/FillGridMultiOverTime` | `fillGridMultiOvertime` | Grid pagination and search filter |
+| `POST` | `/overtimeRequest/GetEmployeeOTHoursData` | `getEmployeeOTHoursData` | Core service endpoint |
+| `GET` | `/overtimeRequest/GetEmployeePaySlipPeriod` | `getEmployeePaySlipPeriod` | Core service endpoint |
+| `GET` | `/overtimeRequest/GetOvertimeHours` | `getOvertimeHours` | Core service endpoint |
+| `POST` | `/overtimeRequest/InsertMultiovertimeRequest` | `saveMultiOvertimeData` | Create / Submit new record |
+| `POST` | `/overtimeRequest/InsertovertimeRequest` | `addovertimeRequest` | Create / Submit new record |
+| `POST` | `/overtimeRequest/SaveEmployeeOvertimeRequestFromExcelSheet` | `saveExcelSheetData` | Create / Submit new record |
+| `POST` | `/overtimeRequest/SendEmail` | `sendEmail` | Trigger automated notification email |
+
+## Advance Salary Requests
+Endpoints count: **12**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `GET` | `/AdvanceSalary/DownloadAdvanceSalaryTemplate` | `downloadAdvanceSalaryTemplate` | Download report or template file |
+| `POST` | `/AdvanceSalary/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `GET` | `/AdvanceSalary/GetAdvanceSalaryDropDownData` | `getAdvanceSalaryDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/AdvanceSalary/GetAdvanceSalaryHistoryData` | `getAdvanceSalaryHistoryData` | Core service endpoint |
+| `POST` | `/AdvanceSalary/InsertAdvanceSalary` | `addAdvanceSalary` | Create / Submit new record |
+| `POST` | `/AdvanceSalary/MarkFlagAdvanceSalaryRequest` | `markFlagAdvanceSalaryRequest` | Core service endpoint |
+| `POST` | `/AdvanceSalary/SaveEmployeeAdvanceSalaryFromExcelSheet` | `saveExcelSheetData` | Create / Submit new record |
+| `POST` | `/AdvanceSalary/SendEmail` | `sendEmail` | Trigger automated notification email |
+| `POST` | `/IndiviualDeduction/SendExcelEmail` | `sendExcelEmail` | Trigger automated notification email |
+| `POST` | `/PayrollApprovals/CancelPayrollRequestMultiple` | `cancelPayrollRequestMultiple` | Cancel or delete existing record |
+| `POST` | `/PayrollApprovals/PayrollApprovalRouteData` | `getAdvanceSalaryRouteData` | Approval hierarchy and workflow route |
+| `POST` | `/payrollReport/DownloadAdvanceSalaryReport` | `downloadAdvanceSalaryReport` | Download report or template file |
+
+## Loan Requests
+Endpoints count: **9**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/LoanRequest/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `POST` | `/LoanRequest/GetLoanBalanceData` | `getLoanBalanceData` | Fetch employee quota & balance calculations |
+| `GET` | `/LoanRequest/GetLoanDropDownData` | `getLoanDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/LoanRequest/InsertLoanRequest` | `addloanRequest` | Create / Submit new record |
+| `POST` | `/LoanRequest/MarkFlagLoanRequest` | `markFlagLoanRequest` | Core service endpoint |
+| `POST` | `/LoanRequest/SendEmail` | `sendEmail` | Trigger automated notification email |
+| `POST` | `/PayrollApprovals/CancelPayrollRequestMultiple` | `cancelPayrollRequestMultiple` | Cancel or delete existing record |
+| `POST` | `/PayrollApprovals/PayrollApprovalRouteData` | `getLoanRouteData` | Approval hierarchy and workflow route |
+| `POST` | `/payrollReport/DownloadLoanReport` | `downloadLoanReport` | Download report or template file |
+
+## Loan Adjustments
+Endpoints count: **9**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/LoanAdjustment/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `GET` | `/LoanAdjustment/GetAdjustmentDropDownData` | `getAdjustmentDropDownData` | Fetch lookup dropdown options |
+| `GET` | `/LoanAdjustment/GetLoanDropDownData` | `getLoanDropDownData` | Fetch lookup dropdown options |
+| `GET` | `/LoanAdjustment/GetMonthlyRepaymentAmount` | `getMonthlyRepaymentAmount` | Core service endpoint |
+| `GET` | `/LoanAdjustment/GetPaymentExemptionDropDownData` | `getPaymentExemptionDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/LoanAdjustment/InsertPaymentExemption` | `addPaymentExemption` | Create / Submit new record |
+| `POST` | `/LoanAdjustment/SendEmail` | `sendEmail` | Trigger automated notification email |
+| `POST` | `/PayrollApprovals/CancelPayrollRequestMultiple` | `cancelPayrollRequestMultiple` | Cancel or delete existing record |
+| `POST` | `/PayrollApprovals/PayrollApprovalRouteData` | `getPaymentExemptionRouteData` | Approval hierarchy and workflow route |
+
+## Payroll Approvals
+Endpoints count: **11**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/PayrollApprovals/AddLoanRepaymentSchedule` | `addLoanRepaymentSchedule` | Create / Submit new record |
+| `POST` | `/PayrollApprovals/ApproveRejectMultiplePayrollRequests` | `approveRejectMultiplePayrollRequests` | Core service endpoint |
+| `GET` | `/PayrollApprovals/DownloadTaxAdjustmentDetailFile` | `downloadTaxAdjustmentDetailFile` | Download report or template file |
+| `POST` | `/PayrollApprovals/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `POST` | `/PayrollApprovals/GetAdvanceSalaryHistoryData` | `getAdvanceSalaryHistoryData` | Core service endpoint |
+| `POST` | `/PayrollApprovals/GetApprovalDetails` | `getApprovalDetails` | Core service endpoint |
+| `POST` | `/PayrollApprovals/GetLoanBalanceData` | `getLoanBalanceData` | Fetch employee quota & balance calculations |
+| `POST` | `/PayrollApprovals/PayrollApprovalRouteData` | `getPayrollApprovalRouteData` | Approval hierarchy and workflow route |
+| `POST` | `/PayrollApprovals/SendEmail` | `sendEmail` | Trigger automated notification email |
+| `POST` | `/payrollReport/DownloadAdvanceSalaryReport` | `downloadAdvanceSalaryReport` | Download report or template file |
+| `POST` | `/payrollReport/DownloadLoanReport` | `downloadPayrollApprovalsReport` | Download report or template file |
+
 ## Payroll Reports & Payslips
 Endpoints count: **100**
 
@@ -519,6 +711,20 @@ Endpoints count: **22**
 | `GET` | `/PerformanceEvaluation/ValidateDeadline` | `validateDeadline` | Core service endpoint |
 | `POST` | `/PerformanceEvaluation/ValidatePerformance` | `validatePerformance` | Core service endpoint |
 
+## Performance Approvals
+Endpoints count: **8**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/PerformanceApproval/ApprovedRejectLeave` | `approveRejectMultipleLeaveRequests` | Core service endpoint |
+| `POST` | `/PerformanceApproval/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `GET` | `/PerformanceApproval/GetKpiDetailsData` | `getKpiDetailsData` | Core service endpoint |
+| `GET` | `/PerformanceApproval/GetObjDetailsData` | `getObjDetailsData` | Core service endpoint |
+| `GET` | `/PerformanceApproval/GetPerformanceApprovalDropDownData` | `getPerformanceApprovalDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/PerformanceApproval/PerformanceApprovalRouteData` | `getPerformanceApprovalRouteData` | Approval hierarchy and workflow route |
+| `POST` | `/PerformanceApproval/SendEmail` | `sendEmail` | Trigger automated notification email |
+| `POST` | `/PerformanceApproval/SendEmailForReuqest` | `sendEmailForReuqest` | Trigger automated notification email |
+
 ## Performance Reports
 Endpoints count: **20**
 
@@ -588,6 +794,18 @@ Endpoints count: **38**
 | `POST` | `/PerformanceSetup/UpdatePerformanceOptions` | `updatePerformanceOptions` | Core service endpoint |
 | `POST` | `/PerformanceSetup/UpdateSection` | `updateSection` | Core service endpoint |
 | `POST` | `/PerformanceSetup/UpdateSubKPI` | `UpdateSubKPI` | Core service endpoint |
+
+## Recruitment Approvals
+Endpoints count: **6**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/RecruitmentApprovals/ApproveRejectRecruitmentMultiple` | `approveRejectRecruitmentMultiple` | Core service endpoint |
+| `GET` | `/RecruitmentApprovals/DownloadJobRequestAttachment` | `downloadJobRequestAttachment` | Download report or template file |
+| `POST` | `/RecruitmentApprovals/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `POST` | `/RecruitmentApprovals/GetApprovalDetails` | `getApprovalDetails` | Core service endpoint |
+| `POST` | `/RecruitmentApprovals/GetRecruitmentApprovalRouteData` | `getRecruitmentApprovalRouteData` | Approval hierarchy and workflow route |
+| `POST` | `/RecruitmentApprovals/SendEmail` | `sendEmail` | Trigger automated notification email |
 
 ## Recruitment Reports
 Endpoints count: **16**
@@ -703,6 +921,73 @@ Endpoints count: **14**
 | `POST` | `/EmployeeApprovals/IsLastEmployeeForApproval` | `IsLastEmployeeForApproval` | Core service endpoint |
 | `POST` | `/EmployeeApprovals/SendEmail` | `sendEmail` | Trigger automated notification email |
 | `POST` | `/EmployeeApprovals/UpdateMangerForEmployee` | `UpdateMangerForEmployee` | Core service endpoint |
+
+## Organization Holidays
+Endpoints count: **4**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/Holiday/DeleteHoliday` | `deleteHoliday` | Cancel or delete existing record |
+| `GET` | `/Holiday/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `POST` | `/Holiday/InsertHoliday` | `addHoliday` | Create / Submit new record |
+| `POST` | `/Holiday/updateHoliday` | `updateHoliday` | Core service endpoint |
+
+## Organization Gazetted Holidays
+Endpoints count: **6**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/GazzettedHoliday/DeleteGazzettedHoliday` | `deleteGazzettedHoliday` | Cancel or delete existing record |
+| `GET` | `/GazzettedHoliday/DownloadGazettedHolidayTemplate` | `downloadGazettedHolidayTemplate` | Download report or template file |
+| `GET` | `/GazzettedHoliday/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `POST` | `/GazzettedHoliday/InsertExemptGazettedHolidayFromExcelSheet` | `saveExcelSheetData` | Create / Submit new record |
+| `POST` | `/GazzettedHoliday/InsertGazzettedHoliday` | `addGazzettedHoliday` | Create / Submit new record |
+| `POST` | `/GazzettedHoliday/UpdateGazzettedHoliday` | `updateGazzettedHoliday` | Core service endpoint |
+
+## Organization Departments
+Endpoints count: **7**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/Department/ActiveInActiveDepartment` | `ActiveInActiveDepartment` | Core service endpoint |
+| `GET` | `/Department/DownloadDepartmentTemplate` | `downloadDepartmentTemplate` | Download report or template file |
+| `GET` | `/Department/FillGrid` | `fillGrid` | Grid pagination and search filter |
+| `GET` | `/Department/GetDepartmentHeadDropDownData` | `getDepartmentHeadDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/Department/InsertDepartment` | `addDepartment` | Create / Submit new record |
+| `POST` | `/Department/SaveDepartmentFromExcelSheet` | `saveExcelSheetData` | Create / Submit new record |
+| `POST` | `/Department/UpdateDepartment` | `updateDepartment` | Core service endpoint |
+
+## Organization Closing
+Endpoints count: **5**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/DayClose/FillGridCloseday` | `fillGrid` | Grid pagination and search filter |
+| `GET` | `/DayClose/GetdayDropDownData` | `getdayCloseDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/DayClose/InsertdayClose` | `adddayClose` | Create / Submit new record |
+| `POST` | `/DayClose/InsertprocessOvertime` | `addProcessOvertime` | Create / Submit new record |
+| `POST` | `/DayClose/RollBackCloseDay` | `rollBackCloseDay` | Core service endpoint |
+
+## Organization Month Close
+Endpoints count: **4**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/MonthClose/FillGridCloseMonth` | `fillGrid` | Grid pagination and search filter |
+| `GET` | `/MonthClose/GetMonthDropDownData` | `getmonthCloseDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/MonthClose/InsertMonthClose` | `addMonthClose` | Create / Submit new record |
+| `POST` | `/MonthClose/RollBackCloseMonth` | `rollBackCloseMonth` | Core service endpoint |
+
+## System Logs
+Endpoints count: **5**
+
+| Method | Endpoint | Service Function | Description / Notes |
+|:-------|:---------|:-----------------|:--------------------|
+| `POST` | `/SystemLogs/FillGridForDataLog` | `getDataForDataLog` | Grid pagination and search filter |
+| `POST` | `/SystemLogs/FillGridForExceptionLog` | `getDataForExceptionLog` | Grid pagination and search filter |
+| `POST` | `/SystemLogs/FillGridForUserLastLogin` | `getDataForUserLastLogin` | Grid pagination and search filter |
+| `GET` | `/SystemLogs/GetSystemLogDropDownData` | `getSystemLogDropDownData` | Fetch lookup dropdown options |
+| `POST` | `/SystemLogs/InsertLogBeforLoggingOut` | `InsertLogBeforLoggingOut` | Create / Submit new record |
 
 ## Dashboard & ESS
 Endpoints count: **79**

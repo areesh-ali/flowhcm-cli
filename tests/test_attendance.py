@@ -74,14 +74,25 @@ class TestAttendance(unittest.TestCase):
     def test_submit_remote_work_uses_configured_shift_and_dry_run(self):
         ok_dry, msg_dry = submit_remote_work(self.client, work_day=date(2026, 11, 10), dry_run=True)
         self.assertTrue(ok_dry)
-        self.assertIn("09:00:00 AM -> 06:00:00 PM", msg_dry)
+        self.assertIn("09:00:00 -> 18:00:00", msg_dry)
 
-        self.client.request = MagicMock(return_value=(200, {"code": 200, "message": "WFH ok"}))
-        ok, _ = submit_remote_work(self.client, work_day=date(2026, 11, 10))
+        self.client.request = MagicMock(return_value=(200, {
+            "code": 200,
+            "message": "Valid Request",
+            "informations": [{"message": "Remote Work Request created successfully", "remoteWorkMasterId": 2614}],
+        }))
+        ok, msg = submit_remote_work(self.client, work_day=date(2026, 11, 10), remarks="WFH")
         self.assertTrue(ok)
+        self.assertIn("2614", msg)
+        self.assertEqual(self.client.request.call_args[0][0], "RemoteWorkRequest/InsertRemoteWorkRequest")
         payload = self.client.request.call_args[1]["json_data"]
-        self.assertEqual(payload["shiftCompanyStartTime"], "09:00:00 AM")
-        self.assertEqual(payload["shiftCompanyEndTime"], "06:00:00 PM")
+        self.assertEqual(payload["AttendanceDate"], "10/Nov/2026")
+        self.assertEqual(payload["InDate"], "10/Nov/2026")
+        self.assertEqual(payload["OutDate"], "10/Nov/2026")
+        self.assertEqual(payload["InTime"], "09:00:00")
+        self.assertEqual(payload["OutTime"], "18:00:00")
+        self.assertEqual(payload["Reason"], "WFH")
+        self.assertEqual(payload["FileName"], "No File Selected")
 
     def test_punch_attendance_dry_run(self):
         ok, msg = punch_attendance(self.client, punch_type="in", work_from="Home", dry_run=True)

@@ -7,7 +7,7 @@ from typing import Optional, Tuple
 
 from flowhcm.core.protocols import FlowHCMTransport
 from flowhcm.core.response import execute_action, extract_response_message, is_api_success
-from flowhcm.models import format_time_12h
+from flowhcm.models import DATE_FMT_API, format_time_12h
 
 
 def validate_manual_attendance(client: FlowHCMTransport) -> Tuple[bool, str]:
@@ -68,32 +68,37 @@ def submit_remote_work(
     longitude: float = 0.0,
     dry_run: bool = False,
 ) -> Tuple[bool, str]:
-    """Submit Remote Work (WFH) log using configured shift hours."""
+    """Submit a Remote Work (WFH) request via RemoteWorkRequest/InsertRemoteWorkRequest."""
     day = work_day or date.today()
     out_day = day + timedelta(days=1) if client.auth.shift_overnight else day
-    in_date_str = day.strftime("%d-%b-%Y")
-    out_date_str = out_day.strftime("%d-%b-%Y")
-    start_12h = format_time_12h(client.auth.shift_in)
-    end_12h = format_time_12h(client.auth.shift_out)
+    in_date_str = day.strftime(DATE_FMT_API)
+    out_date_str = out_day.strftime(DATE_FMT_API)
+    start_time = str(client.auth.shift_in)
+    end_time = str(client.auth.shift_out)
 
     payload = {
-        "attendanceType": 1,
-        "yearId": day.year,
-        "monthId": day.month,
-        "remoteId": 0,
-        "schInDate": in_date_str,
-        "schOutDate": out_date_str,
-        "breakTypeId": 0,
-        "longitude": longitude,
-        "latitude": latitude,
-        "shiftCompanyStartTime": start_12h,
-        "shiftCompanyEndTime": end_12h,
-        "remarks": remarks,
+        "fkEmployeeID": int(client.auth.employee_id),
+        "AttendanceDate": in_date_str,
+        "InDate": in_date_str,
+        "InTime": start_time,
+        "OutDate": out_date_str,
+        "OutTime": end_time,
+        "Reason": remarks,
+        "FileData": "",
+        "Extension": "",
+        "FileName": "No File Selected",
+        "EmployeeName": client.auth.employee_name,
     }
     if dry_run:
-        return True, f"DRY-RUN: Would submit remote work for {in_date_str} ({start_12h} -> {end_12h})"
+        return True, f"DRY-RUN: Would submit remote work for {in_date_str} ({start_time} -> {end_time})"
 
-    status, resp = client.request("attendanceAnalysis/InsertRemoteWork", method="POST", json_data=payload)
-    success = is_api_success(status, resp)
-    msg = resp.get("message", "Remote work submitted") if isinstance(resp, dict) else str(resp)
+    status, resp = client.request("RemoteWorkRequest/InsertRemoteWorkRequest", method="POST", json_data=payload)
+    success = is_api_success(status, resp, strict_code_200=True)
+    msg, req_id = extract_response_message(
+        resp,
+        default_msg="Remote work request submitted",
+        id_keys=("remoteWorkMasterId", "pkRemoteWorkMasterId"),
+    )
+    if req_id:
+        msg = f"{msg} (id={req_id})"
     return success, msg
